@@ -1,4 +1,4 @@
-const VERSION='1.2.0';
+const VERSION='1.2.1';
 import { loadState, saveState, clearState, askPersistent } from './store.js';
 import * as FB from './firebase.js';
 import { syncNow, ensureBase } from './sync.js';
@@ -178,7 +178,7 @@ function occurs(e,k){
   if(k<e.date)return false;
   if(e.ex&&e.ex.includes(k))return false;
   const r=e.repeat||'none';
-  if(r==='none')return e.allDay&&e.end?k<=e.end:k===e.date;
+  if(r==='none')return k===e.date;
   if(e.endType==='date'&&e.until&&k>e.until)return false;
   if(e.endType==='count'&&e.count>0&&k>lastOcc(e))return false;
   return matchRule(e,k);
@@ -198,12 +198,13 @@ function repeatLabel(e){
   return s;
 }
 const arch=id=>{const c=D.cats.find(x=>x.id===id);return!!(c&&c.archived)};
+const adSpan=e=>(e.allDay&&e.end&&e.end>e.date)?dayNum(e.end)-dayNum(e.date):0;
 const spanOf=e=>(!e.allDay&&e.endDate&&e.endDate>e.date)?dayNum(e.endDate)-dayNum(e.date):0;
 const evDur=e=>spanOf(e)*1440+toMin(e.finish)-toMin(e.start);
 function eventsOn(k){
   const out=[];
   for(const e of D.events){
-    if(U.hide.cf.has(e.cat)||arch(e.cat))continue;const N=spanOf(e);
+    if(U.hide.cf.has(e.cat)||arch(e.cat))continue;const N=e.allDay?adSpan(e):spanOf(e);
     if(!N){if(occurs(e,k))out.push(e);continue}
     for(let j=0;j<=N;j++){const ok=key(addDays(parse(k),-j));if(occurs(e,ok)){out.push({...e,_occ:ok,_j:j,_n:N,_s:j?0:toMin(e.start),_f:j===N?toMin(e.finish):1440});break}}
   }
@@ -324,8 +325,8 @@ function agenda(k){
 }
 function evRow(e){
   const rl=repeatLabel(e),rep=rl?' · '+rl:'';
-  const span=e.allDay&&e.end&&e.repeat==='none'?` · until ${fmt(parse(e.end),{month:'short',day:'numeric'})}`:'';
-  const ov=e._n?` · ${e._j?'continued':'ends '+fmt(addDays(parse(e._occ),e._n),{weekday:'short'})}`:'';
+  const span=e.allDay&&e._n?` · ${e._j?`day ${e._j+1} of ${e._n+1}`:`until ${fmt(addDays(parse(e._occ),e._n),{month:'short',day:'numeric'})}`}`:'';
+  const ov=e._n&&!e.allDay?` · ${e._j?'continued':'ends '+fmt(addDays(parse(e._occ),e._n),{weekday:'short'})}`:'';
   return `<button class="er" style="--c:${col(e)}" data-act="editEvent" data-id="${e.id}" data-occ="${e._occ||''}">
     <span class="er-t">${e.allDay?'All day':`${timeLabel(e.start)}<br><small>${timeLabel(e.finish)}</small>`}</span>
     <span class="er-b"></span>
@@ -516,7 +517,7 @@ function viewSchedule(){
     if(d.getMonth()!==lastM){flush();lastM=d.getMonth();out+=`<p class="sect-h">${fmt(d,{month:'long',year:'numeric'})}</p>`}
     const list=hs.map(h=>`<div class="se hol-r"><span class="se-t"></span><span class="hol-t ${h.src}">${esc(h.name)}</span></div>`).join('')+(evs.length||tks.length||hs.length?evs.map(e=>{
       let tm,du;
-      if(e.allDay){tm='All day';const n=e.end&&e.repeat==='none'?dayNum(e.end)-dayNum(e.date)+1:1;du=n>1?`Day ${dayNum(k)-dayNum(e.date)+1} of ${n}`:''}
+      if(e.allDay){tm='All day';const n=(e._n||0)+1;du=n>1?`Day ${(e._j||0)+1} of ${n}`:''}
       else{tm=`${timeLabel(e.start)}<small>${timeLabel(e.finish)}</small>`;du=e._n?(e._j?`Continued from ${DOW[parse(e._occ).getDay()]} · ${durLabel(evDur(e))}`:`${durLabel(evDur(e))} · ends ${DOW[addDays(parse(e._occ),e._n).getDay()]}`):durLabel(toMin(e.finish)-toMin(e.start))}
       return `<button class="se" style="--c:${col(e)}" data-act="editEvent" data-id="${e.id}" data-occ="${e._occ||''}" aria-label="${esc(e.title)}, ${esc(cat(e.cat).name)}"><span class="se-t">${tm}</span><span class="se-n"><b>${esc(e.title)}</b>${du?`<small>${du}</small>`:''}</span></button>`;
     }).join('')+tks.map(x=>taskRow(x,'cal')).join('')+(tks0.length>TL?`<button class="se more-r" data-act="expDay" data-k="${k}"><span class="se-t"></span><span class="more-t">${more?`+${tks0.length-tks.length} more tasks`:'Show less'}</span></button>`:'')
