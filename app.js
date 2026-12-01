@@ -1,4 +1,4 @@
-const VERSION='1.3.0';
+const VERSION='1.3.1';
 import { loadState, saveState, clearState, askPersistent } from './store.js';
 import * as FB from './firebase.js';
 import { syncNow, ensureBase } from './sync.js';
@@ -201,14 +201,22 @@ function repeatLabel(e){
 }
 const arch=id=>{const c=D.cats.find(x=>x.id===id);return!!(c&&c.archived)};
 const adSpan=e=>(e.allDay&&e.end&&e.end>e.date)?dayNum(e.end)-dayNum(e.date):0;
-const spanOf=e=>(!e.allDay&&e.endDate&&e.endDate>e.date)?dayNum(e.endDate)-dayNum(e.date):0;
+const spanOf=e=>{if(e.allDay)return 0;if(e.endDate&&e.endDate>e.date)return dayNum(e.endDate)-dayNum(e.date);return(e.start&&e.finish&&toMin(e.finish)<toMin(e.start))?1:0};
 const evDur=e=>spanOf(e)*1440+toMin(e.finish)-toMin(e.start);
-function eventsOn(k){
-  const out=[];
+// Every occurrence that touches day k. With repeats, several occurrences can overlap one day
+// (e.g. a daily 21:00-03:00 event: yesterday's continuation + today's start), so collect all.
+// grid=false (month, schedule, lists): a timed event shorter than 24 h is listed only on its start day, as Google does.
+function eventsOn(k,grid=false){
+  const out=[],d0=parse(k);
   for(const e of D.events){
     if(U.hide.cf.has(e.cat)||arch(e.cat))continue;const N=e.allDay?adSpan(e):spanOf(e);
     if(!N){if(occurs(e,k))out.push(e);continue}
-    for(let j=0;j<=N;j++){const ok=key(addDays(parse(k),-j));if(occurs(e,ok)){out.push({...e,_occ:ok,_j:j,_n:N,_s:j?0:toMin(e.start),_f:j===N?toMin(e.finish):1440});break}}
+    const short=!e.allDay&&evDur(e)<1440;
+    for(let j=0;j<=N;j++){
+      if(j&&short&&!grid)break;
+      const ok=key(addDays(d0,-j));
+      if(occurs(e,ok))out.push({...e,_occ:ok,_j:j,_n:N,_s:j?0:toMin(e.start),_f:j===N?toMin(e.finish):1440});
+    }
   }
   return out.sort((a,b)=>(b.allDay-a.allDay)||((a._s??toMin(a.start))-(b._s??toMin(b.start)))||a.title.localeCompare(b.title));
 }
@@ -349,14 +357,14 @@ function layout(evs){
 function viewGrid(n){
   const c=parse(U.cur),s=n===7?wkStart(c):c,t=TODAY();
   const days=Array.from({length:n},(_,i)=>addDays(s,i));
-  const all=days.map(d=>eventsOn(key(d)));
+  const all=days.map(d=>eventsOn(key(d),true));
   const tkAll=days.map(d=>tasksOn(key(d),false)),tks=tkAll.map(a=>a.filter(t=>!taskTime(t))),tkT=tkAll.map(a=>a.filter(t=>taskTime(t)));
   const hols=days.map(d=>holsOn(key(d)));
   const anyAll=all.some(a=>a.some(e=>e.allDay))||tks.some(a=>a.length)||hols.some(a=>a.length);
   const nowM=new Date().getHours()*60+new Date().getMinutes();
   const head=days.map(d=>{const k=key(d);return`<button class="tg-dh ${k===t?'today':''} ${isWE(d)||isRed(k)?'we':''} ${n>=7&&innerWidth<560?'col':''}" data-act="openDay" data-k="${k}"><small>${n>=7&&innerWidth<560?DOW[d.getDay()].slice(0,2):DOW[d.getDay()]}</small><b>${d.getDate()}</b>${n>=7&&innerWidth<560?`<span class="dh-l2">${wxTag(k,'wx-w')||'&nbsp;'}</span>`:wxTag(k,'wx-h')}</button>`}).join('');
   const LIM=2,adOpen=U.exp.has('ad');
-  const adItems=all.map((a,i)=>[...hols[i].map(h=>holPill(h)),...a.filter(e=>e.allDay).map(e=>`<button class="ev-p" style="--c:${col(e)};--f:${fil(e)}" data-act="editEvent" data-id="${e.id}">${esc(e.title)}</button>`),...tks[i].map(t=>`<div class="ev-p tk ${t.done?'done':''}${own(t)}" style="--c:${col(t)};--f:${fil(t)}"><button class="tck" data-act="toggleTask" data-id="${t.id}" aria-label="${t.done?'Mark not done':'Mark done'}: ${esc(t.title)}"></button><button class="tkt" data-act="editTask" data-id="${t.id}" aria-label="Edit task: ${esc(t.title)}">${esc(t.title)}</button></div>`)]);
+  const adItems=all.map((a,i)=>[...hols[i].map(h=>holPill(h)),...a.filter(e=>e.allDay).map(e=>`<button class="ev-p" style="--c:${col(e)};--f:${fil(e)}" data-act="editEvent" data-id="${e.id}" data-occ="${e._occ||''}">${esc(e.title)}</button>`),...tks[i].map(t=>`<div class="ev-p tk ${t.done?'done':''}${own(t)}" style="--c:${col(t)};--f:${fil(t)}"><button class="tck" data-act="toggleTask" data-id="${t.id}" aria-label="${t.done?'Mark not done':'Mark done'}: ${esc(t.title)}"></button><button class="tkt" data-act="editTask" data-id="${t.id}" aria-label="Edit task: ${esc(t.title)}">${esc(t.title)}</button></div>`)]);
   const anyOver=adItems.some(x=>x.length>LIM);
   const ad=anyAll?`<div class="tg-ad" style="--n:${n}"><div class="tg-gl">all<br>day${anyOver&&adOpen?`<button class="adless" data-act="adToggle">less</button>`:''}</div>${adItems.map((x,i)=>`<div class="tg-adc" data-k="${key(days[i])}">${x.length>LIM&&!adOpen?x.slice(0,LIM-1).join('')+`<button class="ev-p more-p" data-act="adToggle" aria-label="Show ${x.length-LIM+1} more">+${x.length-LIM+1}</button>`:x.join('')}</div>`).join('')}</div>`:'';
   const hours=Array.from({length:23},(_,i)=>`<span style="top:${(i+1)*H}px">${timeLabel(hm((i+1)*60))}</span>`).join('');
@@ -400,7 +408,7 @@ function shiftSeries(e,dd){
 }
 function splitAt(e,occ){
   const n=JSON.parse(JSON.stringify(e));n.id=uid();n.date=occ;if(spanOf(e))n.endDate=key(addDays(parse(occ),spanOf(e)));n.ex=(e.ex||[]).filter(x=>x>=occ);
-  if(e.endType==='count'&&e.count){let c=0,d=parse(e.date);while(key(d)<occ){if(matchRule(e,key(d))&&!(e.ex||[]).includes(key(d)))c++;d=addDays(d,1)}n.count=Math.max(1,e.count-c)}
+  if(e.endType==='count'&&e.count){let c=0,d=parse(e.date);while(key(d)<occ){if(matchRule(e,key(d)))c++;d=addDays(d,1)}n.count=Math.max(1,e.count-c)}
   e.endType='date';e.until=key(addDays(parse(occ),-1));e.count=0;e.ex=(e.ex||[]).filter(x=>x<occ);
   return n;
 }
