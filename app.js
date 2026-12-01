@@ -1,4 +1,4 @@
-const VERSION='1.4.2';
+const VERSION='1.5.0';
 import { loadState, saveState, clearState, askPersistent } from './store.js';
 import * as FB from './firebase.js';
 import { syncNow, ensureBase } from './sync.js';
@@ -578,6 +578,7 @@ function taskRow(t,mode='list'){
   const hide=mode==='cal'?!(w&&w<td&&!t.done):(mode==='list'&&U.ts==='date'&&w&&w<=td&&!t.done&&!od);
   const parts=[];if(w)parts.push(hide?(wT?timeLabel(wT):''):sd(w)+(wT?' '+timeLabel(wT):''));
   if(t.plan&&t.due&&(t.due!==t.plan||(t.dueT&&t.dueT!==t.planT)))parts.push(`due ${t.due===t.plan?'':sd(t.due)+' '}${t.dueT?timeLabel(t.dueT):''}`.trim());
+  if(t.repeat&&t.repeat!=='none'&&!t.done)parts.push('↻');
   const pf=parts.filter(Boolean);parts.length=0;parts.push(...pf);
   const due=parts.join(' · ');
   const pri=!inMatrix&&!t.done&&qOf(t)==='q1'&&(mode!=='list'||U.ts!=='urgency')?'<span class="pri" title="Urgent &amp; important">!</span>':'';
@@ -589,10 +590,19 @@ const qRank={q1:0,q2:1,q3:2,q4:3};
 function tasksOn(k,overdue=true){
   const t=TODAY();
   const doneToday=x=>x.done&&x.doneAt&&key(new Date(x.doneAt))===t;
-  return D.tasks.filter(x=>!U.hide.cf.has(x.cat)&&!arch(x.cat)&&(when(x)===k||(overdue&&k===t&&(!x.done||doneToday(x))&&((x.due&&x.due<t)||(when(x)&&when(x)<t)))))
+  const virt=D.tasks.filter(x=>tRep(x)&&k>when(x)&&!U.hide.cf.has(x.cat)&&!arch(x.cat)&&occurs(tRule(x),k)).map(x=>virtTask(x,k));
+  return D.tasks.filter(x=>!U.hide.cf.has(x.cat)&&!arch(x.cat)&&(when(x)===k||(overdue&&k===t&&(!x.done||doneToday(x))&&((x.due&&x.due<t)||(when(x)&&when(x)<t))))).concat(virt)
     .sort((a,b)=>a.done-b.done||when(a).localeCompare(when(b))||((a.plan?a.planT:a.dueT)||'99').localeCompare((b.plan?b.planT:b.dueT)||'99')||qRank[qOf(a)]-qRank[qOf(b)]);
 }
 const when=t=>t.plan||t.due||'';
+// Repeating tasks (like Google Tasks): the task itself is the current occurrence; its rule starts at t.r0.
+// Ticking it leaves a done copy on that day and moves the task to the next occurrence.
+// Later occurrences are shown in the calendar as virtual copies with id "<id>@<date>".
+const tRep=t=>!!(t&&t.repeat&&t.repeat!=='none'&&when(t)&&!t.done);
+const tRule=t=>({...t,date:t.r0||when(t)});
+function nextTaskOcc(t,after){const r=tRule(t);let d=addDays(parse(after),1);for(let i=0;i<1500;i++){const k=key(d);if(occurs(r,k))return k;d=addDays(d,1)}return''}
+function shiftTask(x,k){const w=when(x),dd=dayNum(k)-dayNum(w);if(x.plan)x.plan=key(addDays(parse(x.plan),dd));if(x.due)x.due=key(addDays(parse(x.due),dd));return x}
+const virtTask=(t,k)=>({...shiftTask({...t},k),id:t.id+'@'+k,_sid:t.id,_v:k});
 const taskTime=t=>t.allDay===false?((t.plan?t.planT:t.dueT)||''):'';
 const byPrio=(a,b)=>qRank[qOf(a)]-qRank[qOf(b)]||(when(a)||'9').localeCompare(when(b)||'9');
 function viewTasks(){
@@ -747,6 +757,30 @@ const sheetHead=t=>`<div class="sh-h"><h2>${t}</h2><button type="button" class="
 function catPick(sel){
   return `<div class="cp" role="radiogroup" aria-label="Category">${D.cats.filter(c=>!c.archived||c.id===sel).map(c=>`<label class="cpc" style="--c:${c.color}"><input type="radio" name="cat" value="${c.id}" ${c.id===sel?'checked':''}><span><i></i>${esc(c.name)}</span></label>`).join('')}</div>`;
 }
+// Repeat rows shared by the event and task forms. e.date is the date the rule is based on.
+function repeatRows(e){
+  const days=ruleDays(e),endT=e.endType||'never',iv=e.interval||1;
+  return `<div class="lrow"><label class="lb" for="fRepeat">Repeat</label>
+      <select class="in" id="fRepeat" name="repeat">${REPEAT.map(([k,l])=>`<option value="${k}" ${e.repeat===k?'selected':''}>${l}</option>`).join('')}</select>
+      <select class="in ivs rep-custom" id="fIv" name="interval" aria-label="How often">${[1,2,3,4].map(n=>`<option value="${n}" ${iv===n?'selected':''}>${n===1?'Weekly':`Every ${n} wk`}</option>`).join('')}</select>
+      <select class="in ivs rep-monthly" id="fIvM" name="intervalM" aria-label="How often">${[1,2,3,4,6].map(n=>`<option value="${n}" ${iv===n&&e.repeat==='monthly'?'selected':''}>${n===1?'Monthly':`Every ${n} mo`}</option>`).join('')}</select></div>
+    <div class="lrow rep-monthly"><label class="lb" for="fMode">On</label><select class="in" id="fMode" name="mode">${monthOpts(e.date,e.mode||'date')}</select></div>
+    <div class="lrow rep-custom"><span class="lb">On</span><div class="wdp" role="group" aria-label="Days of the week">${dows().map(i=>`<label class="${i%6===0?'we':''}"><input type="checkbox" name="days" value="${i}" ${days.includes(i)?'checked':''} aria-label="${DOW[i]}"><span>${DOW[i].slice(0,2)}</span></label>`).join('')}</div></div>
+    <div class="lrow rep-end"><span class="lb">Ends</span>
+      <div class="rseg" role="radiogroup" aria-label="Ends">${[['never','Never'],['date','Date'],['count','After']].map(([v,l])=>`<label><input type="radio" name="endType" value="${v}" ${endT===v?'checked':''}><span>${l}</span></label>`).join('')}</div>
+      <span class="end-date ue">${dateBtn('fUntil','until',e.until||'',true)}</span>
+      <span class="inl end-count"><input class="in" type="number" inputmode="numeric" min="1" max="999" id="fCount" name="count" value="${e.count||10}" aria-label="Number of times">times</span></div>`;
+}
+// Read the repeat rows of a submitted form (date = first date of the series).
+function readRepeat(fd,date){
+  const rep=fd.get('repeat')||'none',days=fd.getAll('days').map(Number);
+  let endType=rep==='none'?'never':(fd.get('endType')||'never'),until=fd.get('until')||'';
+  if(endType==='date'&&(!until||until<date)){endType='never';until=''}
+  return{repeat:rep,days:rep==='custom'?(days.length?days:[parse(date).getDay()]):[],
+    interval:rep==='custom'?Math.max(1,Math.min(12,Number(fd.get('interval'))||1)):rep==='monthly'?Math.max(1,Math.min(12,Number(fd.get('intervalM'))||1)):1,
+    mode:rep==='monthly'?((fd.get('mode')==='last'&&!monthInfo(date).last)?'date':(fd.get('mode')||'date')):'',
+    endType,until:endType==='date'?until:'',count:endType==='count'?Math.max(1,Math.min(999,Number(fd.get('count'))||1)):0};
+}
 function eventSheet(ev,pre={}){
   const st=pre.start||'09:00';
   const e=pre.copy?{...pre.copy,id:''}:ev||{id:'',title:'',date:pre.date||U.cur,end:'',allDay:false,start:st,finish:addMin(st,60),repeat:'none',cat:visCat('cf'),notes:''};
@@ -762,16 +796,7 @@ function eventSheet(ev,pre={}){
     <div class="lrow"><span class="lb">End</span>${dateBtn('fEndD','endd',endShown)}
       <label class="sr-only" for="fFinish">End time</label><input class="in ft tp tm" type="text" inputmode="decimal" id="fFinish" name="finish" value="${e.finish||addMin(e.start||'09:00',60)}" data-act="timeMenu" autocomplete="off" maxlength="8" ${TOUCH?'readonly':''}>
       <span class="adt-sp" aria-hidden="true"></span></div>
-    <div class="lrow"><label class="lb" for="fRepeat">Repeat</label>
-      <select class="in" id="fRepeat" name="repeat">${REPEAT.map(([k,l])=>`<option value="${k}" ${e.repeat===k?'selected':''}>${l}</option>`).join('')}</select>
-      <select class="in ivs rep-custom" id="fIv" name="interval" aria-label="How often">${[1,2,3,4].map(n=>`<option value="${n}" ${iv===n?'selected':''}>${n===1?'Weekly':`Every ${n} wk`}</option>`).join('')}</select>
-      <select class="in ivs rep-monthly" id="fIvM" name="intervalM" aria-label="How often">${[1,2,3,4,6].map(n=>`<option value="${n}" ${iv===n&&e.repeat==='monthly'?'selected':''}>${n===1?'Monthly':`Every ${n} mo`}</option>`).join('')}</select></div>
-    <div class="lrow rep-monthly"><label class="lb" for="fMode">On</label><select class="in" id="fMode" name="mode">${monthOpts(e.date,e.mode||'date')}</select></div>
-    <div class="lrow rep-custom"><span class="lb">On</span><div class="wdp" role="group" aria-label="Days of the week">${dows().map(i=>`<label class="${i%6===0?'we':''}"><input type="checkbox" name="days" value="${i}" ${days.includes(i)?'checked':''} aria-label="${DOW[i]}"><span>${DOW[i].slice(0,2)}</span></label>`).join('')}</div></div>
-    <div class="lrow rep-end"><span class="lb">Ends</span>
-      <div class="rseg" role="radiogroup" aria-label="Ends">${[['never','Never'],['date','Date'],['count','After']].map(([v,l])=>`<label><input type="radio" name="endType" value="${v}" ${endT===v?'checked':''}><span>${l}</span></label>`).join('')}</div>
-      <span class="end-date ue">${dateBtn('fUntil','until',e.until||'',true)}</span>
-      <span class="inl end-count"><input class="in" type="number" inputmode="numeric" min="1" max="999" id="fCount" name="count" value="${e.count||10}" aria-label="Number of times">times</span></div>
+    ${repeatRows(e)}
     <div class="lrow"><span class="lb">Category</span>${catPick(e.cat)}</div>
     <div class="lrow"><span class="lb">Colour</span>${colorBtn('fColor',e.color||'')}</div>
     <div class="lrow"><label class="lb" for="fNotes">Notes</label><textarea class="in one" id="fNotes" name="notes" rows="1" placeholder="Optional">${esc(e.notes)}</textarea></div>
@@ -784,7 +809,8 @@ function taskSheet(t,pre={}){
   const x=t||{id:'',title:'',plan:pre.plan||'',due:'',allDay:true,planT:'',dueT:'',cat:visCat(U.sec==='tasks'?'tf':'cf'),imp:q0?q0.imp:false,urg:q0?q0.urg:false,notes:''};
   const cq=qOf(x);
   const tad=x.allDay!==false;
-  openSheet(`<form class="frm ev ${tad?'is-ad':''}" data-form="task" data-id="${x.id}">
+  const rr={...x,date:x.r0||when(x)||pre.plan||U.cur,repeat:x.repeat||'none'};
+  openSheet(`<form class="frm ev ${tad?'is-ad':''}" data-form="task" data-id="${x.id}" data-rep="${rr.repeat}" data-end="${rr.endType||'never'}">
     ${formHead(t?'Edit task':'New task')}
     <label class="sr-only" for="tTitle">Task</label>
     <input class="in big" id="tTitle" name="title" placeholder="What needs doing?" required value="${esc(x.title)}" autocomplete="off">
@@ -794,6 +820,8 @@ function taskSheet(t,pre={}){
     <div class="lrow"><span class="lb">Due</span>${dateBtn('tDue','due',x.due||'',true)}<input class="in ft tp tm" type="text" inputmode="decimal" id="tDueT" name="dueT" value="${x.dueT||'17:00'}" data-act="timeMenu" autocomplete="off" maxlength="8" aria-label="Due time" ${TOUCH?'readonly':''}>
       <span class="adt-sp" aria-hidden="true"></span></div>
     <p class="warn" id="tWarn" ${x.plan&&x.due&&x.plan>x.due?'':'hidden'}>“Do on” is after the due date. Pick an earlier day or a later due date.</p>
+    ${repeatRows(rr)}
+    ${tRep(x)&&pre.occ?`<p class="hint" style="margin:0">Repeating task · you opened ${fmt(parse(pre.occ),{weekday:'short',month:'short',day:'numeric'})}. Changes apply to the whole series.</p>`:''}
     <div class="fl"><div class="qp" role="radiogroup" aria-label="Priority">${QS.map(q=>`<label style="--qc:${q.c}"><input type="radio" name="q" value="${q.k}" ${cq===q.k?'checked':''}><span><b>${q.n}</b><small>${q.s}</small></span></label>`).join('')}</div></div>
     <div class="lrow"><span class="lb">Category</span>${catPick(x.cat)}</div>
     <div class="lrow"><span class="lb">Colour</span>${colorBtn('tColor',x.color||'')}</div>
@@ -1095,9 +1123,19 @@ const A={
   sortBy:el=>{U.ts=el.dataset.v;render()},
   newTask:el=>taskSheet(null,{q:el.dataset.q,plan:el.dataset.k}),
   newMenu:el=>{const k=U.cv==='month'?U.sel:U.cur;openMenu(el,`<button class="mi" data-act="newEvent" data-k="${k}">${IC.ev}Event</button><button class="mi" data-act="newTask" data-k="${k}">${IC.task}Task</button>`)},
-  editTask:el=>{const t=D.tasks.find(x=>x.id===el.dataset.id);if(t)taskSheet(t)},
+  editTask:el=>{const t=D.tasks.find(x=>x.id===el.dataset.id.split('@')[0]);if(t)taskSheet(t,{occ:el.dataset.id.split('@')[1]||''})},
   toggleTask:el=>{
-    const t=D.tasks.find(x=>x.id===el.dataset.id);if(!t)return;
+    const [sid,vk]=el.dataset.id.split('@'),t=D.tasks.find(x=>x.id===sid);if(!t)return;
+    if(vk||(!t.done&&tRep(t))){
+      // complete one occurrence of a repeating task
+      const snap=JSON.stringify(D.tasks),k=vk||when(t),copy={...shiftTask({...t},k),id:uid(),repeat:'none',days:[],interval:1,mode:'',endType:'never',until:'',count:0,ex:[],r0:'',done:true,doneAt:Date.now()};
+      D.tasks.push(copy);
+      if(vk)t.ex=[...(t.ex||[]),vk];
+      else{const n=nextTaskOcc(t,k);if(n){t.r0=t.r0||k;shiftTask(t,n)}else{D.tasks.pop();t.done=true;t.doneAt=Date.now()}}
+      changed();render();U.refresh&&U.refresh();
+      toast(`Done: ${t.title}${!vk&&!t.done?` · next ${fmt(parse(when(t)),{weekday:'short',month:'short',day:'numeric'})}`:''}`,()=>{D.tasks=JSON.parse(snap);changed();render()});
+      return;
+    }
     t.done=!t.done;t.doneAt=t.done?Date.now():null;changed();render();
     U.refresh&&U.refresh();
     if(t.done)toast(`Done: ${t.title}`,()=>{t.done=false;t.doneAt=null;changed();render()});
@@ -1364,6 +1402,7 @@ document.addEventListener('change',ev=>{
   if(t.id==='tPlanT'||t.id==='tDueT'){const v=normT(t.value);if(v){t.value=v;t.dataset.prev=v}else{t.value=t.dataset.prev||t.defaultValue;toast('Type a time like 9:07, 21.30 or 9:07pm')}if(TOUCH)t.setAttribute('readonly','');checkTaskDates()}
   if(t.id==='fRepeat')t.form.dataset.rep=t.value;
   if(t.id==='fDate'&&t.value&&$('#fMode'))$('#fMode').innerHTML=monthOpts(t.value,$('#fMode').value);
+  if((t.id==='tPlan'||t.id==='tDue')&&$('#fMode')){const a=$('#tPlan').value||$('#tDue').value;if(a)$('#fMode').innerHTML=monthOpts(a,$('#fMode').value)}
   if(t.name==='color'){const x=$('.swx');x&&x.classList.remove('on')}
   if(t.name==='endType')t.form.dataset.end=t.value;
   if(t.id==='fStart'||t.id==='fFinish'){const v=normT(t.value);if(!v){t.value=t.dataset.prev||t.defaultValue;toast('Type a time like 9:07, 21.30 or 9:07pm')}else{if(t.id==='fStart'){t.value=t.dataset.prev||t.defaultValue;setTime('fStart',v)}else setTime('fFinish',v)}if(TOUCH)t.setAttribute('readonly','')}
@@ -1393,13 +1432,7 @@ document.addEventListener('submit',ev=>{
     const date=fd.get('date');let endD=fd.get('endd')||date;if(endD<date)endD=date;
     if(!allDay&&endD===date&&toMin(finish)<=toMin(start)){if(toMin(finish)<toMin(start))endD=key(addDays(parse(date),1));else finish=addMin(start,60)}
     const end=allDay&&endD>date?endD:'',endDate=!allDay&&endD>date?endD:'';
-    const rep=fd.get('repeat')||'none',days=fd.getAll('days').map(Number);
-    let endType=rep==='none'?'never':(fd.get('endType')||'never'),until=fd.get('until')||'';
-    if(endType==='date'&&(!until||until<date)){endType='never';until=''}
-    const o={title:fd.get('title').trim()||'Untitled',date,allDay,start:allDay?'':start,finish:allDay?'':finish,end,endDate,repeat:rep,
-      days:rep==='custom'?(days.length?days:[parse(date).getDay()]):[],interval:rep==='custom'?Math.max(1,Math.min(12,Number(fd.get('interval'))||1)):rep==='monthly'?Math.max(1,Math.min(12,Number(fd.get('intervalM'))||1)):1,
-      mode:rep==='monthly'?((fd.get('mode')==='last'&&!monthInfo(date).last)?'date':(fd.get('mode')||'date')):'',
-      endType,until:endType==='date'?until:'',count:endType==='count'?Math.max(1,Math.min(999,Number(fd.get('count'))||1)):0,
+    const o={title:fd.get('title').trim()||'Untitled',date,allDay,start:allDay?'':start,finish:allDay?'':finish,end,endDate,...readRepeat(fd,date),
       cat:fd.get('cat')||firstCat(),color:(/^#[0-9a-f]{6}$/i.test(fd.get('color')||'')?fd.get('color'):''),notes:fd.get('notes').trim()};
     const e=D.events.find(x=>x.id===id),occ=f.dataset.occ;
     if(e&&occ&&e.repeat!=='none'){
@@ -1430,7 +1463,12 @@ document.addEventListener('submit',ev=>{
     const q=qInfo(fd.get('q')||'q4');
     const tAD=fd.get('allDay')==='on',plan=fd.get('plan')||'',due=fd.get('due')||'';
     const o={title:fd.get('title').trim()||'Untitled',plan,due,color:(/^#[0-9a-f]{6}$/i.test(fd.get('color')||'')?fd.get('color'):''),allDay:tAD,planT:!tAD&&plan?normT(fd.get('planT')):'',dueT:!tAD&&due?normT(fd.get('dueT')):'',cat:fd.get('cat')||firstCat(),imp:q.imp,urg:q.urg,notes:fd.get('notes').trim()};
+    const anchor=plan||due,R=readRepeat(fd,anchor||TODAY());
+    if(R.repeat!=='none'&&!anchor){toast('Set a “Do on” or due date to repeat this task');return}
     const t=D.tasks.find(x=>x.id===id);
+    const sig=x=>[x.repeat||'none',(x.days||[]).join(),x.interval||1,x.mode||'',x.endType||'never',x.until||'',x.count||0].join('|');
+    // keep the series start unless the rule or the current date changed
+    Object.assign(o,R,{r0:R.repeat==='none'?'':(t&&t.r0&&sig(t)===sig(R)&&when(t)===anchor?t.r0:anchor),ex:t&&sig(t)===sig(R)?(t.ex||[]):[]});
     if(t)Object.assign(t,o);else D.tasks.push({id:uid(),done:false,...o});
     changed();closeSheet();render();toast(t?'Task updated':'Task added');
   }
