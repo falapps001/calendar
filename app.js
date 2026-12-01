@@ -1,4 +1,4 @@
-const VERSION='1.5.0';
+const VERSION='1.5.1';
 import { loadState, saveState, clearState, askPersistent } from './store.js';
 import * as FB from './firebase.js';
 import { syncNow, ensureBase } from './sync.js';
@@ -22,7 +22,7 @@ const plural=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
 
 const COLORS=['#e5484d','#f07a6a','#e8913a','#c9a227','#d4c23a','#9cc23a','#3fb27f','#1f9d6e','#2aa9bb','#3bb4e0','#5ba5f5','#5b8def','#6c6ff0','#9b7bea','#b45fd6','#d9649f','#e86a8a','#a87a5a','#7d8aa3','#8b94a7'];
 const CV=[['year','Year'],['month','Month'],['week','Week'],['3day','3 Days'],['day','Day'],['schedule','Schedule']];
-const REPEAT=[['none','Does not repeat'],['daily','Every day'],['weekdays','Every weekday (Mon–Fri)'],['weekly','Every week'],['monthly','Every month'],['yearly','Every year'],['custom','Custom days…']];
+const REPEAT=[['none','Does not repeat'],['daily','Daily'],['weekdays','Every weekday (Mon–Fri)'],['weekly','Weekly'],['monthly','Monthly'],['yearly','Yearly'],['custom','Custom days…']];
 const QS=[
   {k:'q1',imp:true,urg:true,n:'Do first',s:'Urgent & important',c:'var(--danger)'},
   {k:'q2',imp:true,urg:false,n:'Schedule',s:'Important, not urgent',c:'var(--accent)'},
@@ -147,7 +147,7 @@ const ruleDays=e=>e.days&&e.days.length?e.days:[parse(e.date).getDay()];
 function matchRule(e,k){
   const d=parse(k),b=parse(e.date);
   switch(e.repeat){
-    case'daily':return true;
+    case'daily':{const iv=Math.max(1,e.interval||1);return iv===1||(dayNum(k)-dayNum(e.date))%iv===0}
     case'weekdays':{const w=d.getDay();return w>0&&w<6}
     case'weekly':return d.getDay()===b.getDay();
     case'monthly':{
@@ -159,7 +159,7 @@ function matchRule(e,k){
       if(mo==='nth')return Math.ceil(d.getDate()/7)===Math.ceil(b.getDate()/7);
       return d.getDate()+7>new Date(d.getFullYear(),d.getMonth()+1,0).getDate();
     }
-    case'yearly':return d.getDate()===b.getDate()&&d.getMonth()===b.getMonth();
+    case'yearly':return d.getDate()===b.getDate()&&d.getMonth()===b.getMonth()&&(d.getFullYear()-b.getFullYear())%Math.max(1,e.interval||1)===0;
     case'custom':{
       if(!ruleDays(e).includes(d.getDay()))return false;
       const iv=Math.max(1,e.interval||1);if(iv===1)return true;
@@ -195,7 +195,9 @@ function repeatLabel(e){
   }else if(r==='monthly'){
     const m=monthInfo(e.date),wd=DOW[m.wd],iv=e.interval||1,base=iv>1?`Every ${iv} months`:'Monthly';
     s=e.mode==='nth'?`${base} on the ${ORD[m.n-1]} ${wd}`:e.mode==='last'?`${base} on the last ${wd}`:`${base} on day ${m.day}`;
-  }else s=REPEAT.find(x=>x[0]===r)[1];
+  }else if(r==='daily'&&(e.interval||1)>1)s=`Every ${e.interval} days`;
+  else if(r==='yearly'&&(e.interval||1)>1)s=`Every ${e.interval} years`;
+  else s={daily:'Every day',weekdays:'Every weekday',weekly:'Every week',yearly:'Every year'}[r]||REPEAT.find(x=>x[0]===r)[1];
   if(e.endType==='count'&&e.count)s+=`, ${e.count} times`;
   else if(e.endType==='date'&&e.until)s+=`, until ${fmt(parse(e.until),{month:'short',day:'numeric',year:'numeric'})}`;
   return s;
@@ -762,6 +764,8 @@ function repeatRows(e){
   const days=ruleDays(e),endT=e.endType||'never',iv=e.interval||1;
   return `<div class="lrow"><label class="lb" for="fRepeat">Repeat</label>
       <select class="in" id="fRepeat" name="repeat">${REPEAT.map(([k,l])=>`<option value="${k}" ${e.repeat===k?'selected':''}>${l}</option>`).join('')}</select>
+      <span class="inl rep-daily rep-n"><span>every</span><input class="in" type="number" inputmode="numeric" min="1" max="365" id="fIvD" name="intervalD" value="${e.repeat==='daily'?iv:1}" aria-label="Every how many days"><span>days</span></span>
+      <span class="inl rep-yearly rep-n"><span>every</span><input class="in" type="number" inputmode="numeric" min="1" max="50" id="fIvY" name="intervalY" value="${e.repeat==='yearly'?iv:1}" aria-label="Every how many years"><span>yrs</span></span>
       <select class="in ivs rep-custom" id="fIv" name="interval" aria-label="How often">${[1,2,3,4].map(n=>`<option value="${n}" ${iv===n?'selected':''}>${n===1?'Weekly':`Every ${n} wk`}</option>`).join('')}</select>
       <select class="in ivs rep-monthly" id="fIvM" name="intervalM" aria-label="How often">${[1,2,3,4,6].map(n=>`<option value="${n}" ${iv===n&&e.repeat==='monthly'?'selected':''}>${n===1?'Monthly':`Every ${n} mo`}</option>`).join('')}</select></div>
     <div class="lrow rep-monthly"><label class="lb" for="fMode">On</label><select class="in" id="fMode" name="mode">${monthOpts(e.date,e.mode||'date')}</select></div>
@@ -777,7 +781,7 @@ function readRepeat(fd,date){
   let endType=rep==='none'?'never':(fd.get('endType')||'never'),until=fd.get('until')||'';
   if(endType==='date'&&(!until||until<date)){endType='never';until=''}
   return{repeat:rep,days:rep==='custom'?(days.length?days:[parse(date).getDay()]):[],
-    interval:rep==='custom'?Math.max(1,Math.min(12,Number(fd.get('interval'))||1)):rep==='monthly'?Math.max(1,Math.min(12,Number(fd.get('intervalM'))||1)):1,
+    interval:rep==='custom'?Math.max(1,Math.min(12,Number(fd.get('interval'))||1)):rep==='monthly'?Math.max(1,Math.min(12,Number(fd.get('intervalM'))||1)):rep==='daily'?Math.max(1,Math.min(365,Math.round(Number(fd.get('intervalD')))||1)):rep==='yearly'?Math.max(1,Math.min(50,Math.round(Number(fd.get('intervalY')))||1)):1,
     mode:rep==='monthly'?((fd.get('mode')==='last'&&!monthInfo(date).last)?'date':(fd.get('mode')||'date')):'',
     endType,until:endType==='date'?until:'',count:endType==='count'?Math.max(1,Math.min(999,Number(fd.get('count'))||1)):0};
 }

@@ -562,6 +562,9 @@ mark{background:color-mix(in srgb,var(--accent) 30%,transparent);color:inherit;b
 .rseg span{display:block;text-align:center;height:28px;line-height:28px;border-radius:7px;font-size:12.5px;color:var(--muted);cursor:pointer;font-weight:500}
 .rseg input:checked+span{background:var(--surface-2);color:var(--fg);box-shadow:0 0 0 1px var(--line)}
 .frm:not([data-rep="monthly"]) .rep-monthly,.frm[data-rep="none"] .rep-end,.frm:not([data-rep="custom"]) .rep-custom{display:none}
+.frm:not([data-rep="daily"]) .rep-daily,.frm:not([data-rep="yearly"]) .rep-yearly{display:none}
+.lrow .rep-n{flex:none;gap:5px;font-size:13px;color:var(--muted)}
+.lrow .rep-n .in{width:52px;height:36px;color:var(--fg)}
 .frm:not([data-end="date"]) .end-date,.frm:not([data-end="count"]) .end-count{display:none}
 .sh-f{display:flex;gap:8px;align-items:center;padding-top:4px}
 .sh-f .grow{flex:1}
