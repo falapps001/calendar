@@ -16,8 +16,12 @@ function open() {
   return dbp;
 }
 
+// Some browsers never answer indexedDB.open (another tab mid-upgrade, private mode, blocked site
+// data). Give up after a moment and use localStorage instead of leaving the app blank.
+const timeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('IndexedDB timeout')), ms))]);
+
 function tx(mode, fn) {
-  return open().then(db => new Promise((resolve, reject) => {
+  return timeout(open(), 2000).then(db => new Promise((resolve, reject) => {
     const t = db.transaction(ST, mode);
     const req = fn(t.objectStore(ST));
     t.oncomplete = () => resolve(req && req.result);
@@ -28,7 +32,7 @@ function tx(mode, fn) {
 
 export async function loadState() {
   try {
-    const v = await tx('readonly', s => s.get('state'));
+    const v = await timeout(tx('readonly', s => s.get('state')), 2500);
     if (v) return v;
   } catch (e) { /* fall through */ }
   try {
@@ -40,10 +44,10 @@ export async function loadState() {
 export async function saveState(state) {
   const plain = JSON.parse(JSON.stringify(state));
   try {
-    await tx('readwrite', s => s.put(plain, 'state'));
-  } catch (e) {
-    try { localStorage.setItem(LS, JSON.stringify(plain)); } catch (_) { /* storage full or blocked */ }
-  }
+    await timeout(tx('readwrite', s => s.put(plain, 'state')), 2500);
+  } catch (e) { /* use the fallback below */ }
+  // Keep a localStorage copy too, so the app still opens if IndexedDB stops answering.
+  try { localStorage.setItem(LS, JSON.stringify(plain)); } catch (_) { /* storage full or blocked */ }
 }
 
 export async function clearState() {
