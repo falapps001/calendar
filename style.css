@@ -276,6 +276,9 @@ main{touch-action:pan-y}
 .tg[data-n="1"] .eb-i{padding:3px 6px 3px 7px}
 .tg[data-n="1"] .eb b{font-size:13px}
 .tg[data-n="1"] .eb small{font-size:11px}
+.eb.xs .eb-i{display:flex;align-items:center;gap:5px;padding-top:0!important;padding-bottom:0!important;white-space:nowrap}
+.eb.xs b,.eb.xs small{display:inline;margin:0;line-height:1.1;flex:none}
+.eb.xs small{flex:1 1 auto;min-width:0;overflow:hidden}
 .eb small{display:block;opacity:.72;font-size:9px;margin-top:1px;font-variant-numeric:tabular-nums}
 .tg[data-n="3"] .eb small{font-size:10px}
 .eb:hover{filter:brightness(1.08)}

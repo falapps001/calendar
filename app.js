@@ -1,4 +1,4 @@
-const VERSION='1.4.1';
+const VERSION='1.4.2';
 import { loadState, saveState, clearState, askPersistent } from './store.js';
 import * as FB from './firebase.js';
 import { syncNow, ensureBase } from './sync.js';
@@ -344,7 +344,9 @@ function evRow(e){
     <span class="er-m"><b>${esc(e.title)}</b><small>${esc(cat(e.cat).name)}${rep}${span}${ov}</small></span></button>`;
 }
 function layout(evs){
-  const items=evs.map(e=>{const s=e._s??toMin(e.start);return{e,s,f:Math.max(e._f??toMin(e.finish),s+25)}}).sort((a,b)=>a.s-b.s||b.f-a.f);
+  // overlap is judged on the real times (a 20:30-20:45 event does not clash with one starting 20:45);
+  // only the drawn height has a minimum, so short events stay readable
+  const items=evs.map(e=>{const s=e._s??toMin(e.start);return{e,s,f:Math.max(e._f??toMin(e.finish),s+1)}}).sort((a,b)=>a.s-b.s||b.f-a.f);
   const out=[];let cluster=[],cols=[],end=-1;
   const flush=()=>{cluster.forEach(it=>it.n=cols.length);out.push(...cluster);cluster=[];cols=[];end=-1};
   for(const it of items){
@@ -373,10 +375,11 @@ function viewGrid(n){
     const k=key(d);
     const tItems=tkT[i].map(t=>{const m=toMin(taskTime(t));return{id:t.id,title:t.title,start:taskTime(t),finish:hm(Math.min(1439,m+30)),_s:m,_f:Math.min(1440,m+30),_task:t}});
     const blocks=layout([...all[i].filter(e=>!e.allDay),...tItems]).map(it=>{
-      const h=(it.f-it.s)/60*H-2;
+      const h=Math.max(15,(it.f-it.s)/60*H-2);
       if(it.e._task){const t=it.e._task;return `<div class="eb tkb ${t.done?'done':''}" data-tid="${t.id}" style="--c:${col(t)};--f:${fil(t)};top:${it.s/60*H+1}px;height:${h}px;left:calc(${it.c} * 100% / ${it.n});width:calc(100% / ${it.n} - 2px)"><span class="eb-i"><button class="tck2" data-act="toggleTask" data-id="${t.id}" aria-label="${t.done?'Mark not done':'Mark done'}: ${esc(t.title)}">${IC.check}</button><button class="tkt2" data-act="editTask" data-id="${t.id}"><b>${esc(t.title)}</b>${h>24?`<small>${timeLabel(it.e.start)}${t.plan&&t.due&&t.dueT&&it.e.start===t.planT?` · due ${t.due===t.plan?'':fmt(parse(t.due),{month:'short',day:'numeric'})+' '}${timeLabel(t.dueT)}`:''}</small>`:''}</button></span></div>`}
       const sp=!!it.e._n,du=durLabel(sp?evDur(it.e):toMin(it.e.finish)-it.s),tm=n>=7?`${timeLabel(it.e.start)}${du?` · ${du}`:''}`:`${timeLabel(it.e.start)}–${timeLabel(it.e.finish)}${du?` · ${du}`:''}`;
-      return `<button class="eb ${sp?'span':''}" style="--c:${col(it.e)};--f:${fil(it.e)};top:${it.s/60*H+1}px;height:${h}px;left:calc(${it.c} * 100% / ${it.n});width:calc(100% / ${it.n} - 2px)" data-act="editEvent" data-id="${it.e.id}" data-occ="${it.e._occ||''}" aria-label="${esc(it.e.title)}, ${timeLabel(it.e.start)} to ${timeLabel(it.e.finish)}"><span class="eb-i"><b>${esc(it.e.title)}</b>${h>22?`<small>${tm}</small>`:''}</span>${(!sp||!it.e._j)&&h>=36?'<span class="rz rz-t" data-rz="t" aria-hidden="true"></span>':''}${!sp||it.e._j===it.e._n?`<span class="rz rz-b ${h<30?'out':''}" data-rz="b" aria-hidden="true"></span>`:''}</button>`;
+      const xs=h<26;
+      return `<button class="eb ${sp?'span':''} ${xs?'xs':''}" style="--c:${col(it.e)};--f:${fil(it.e)};top:${it.s/60*H+1}px;height:${h}px;left:calc(${it.c} * 100% / ${it.n});width:calc(100% / ${it.n} - 2px)" data-act="editEvent" data-id="${it.e.id}" data-occ="${it.e._occ||''}" aria-label="${esc(it.e.title)}, ${timeLabel(it.e.start)} to ${timeLabel(it.e.finish)}"><span class="eb-i"><b>${esc(it.e.title)}</b>${h>22||xs?`<small>${tm}</small>`:''}</span>${(!sp||!it.e._j)&&h>=36?'<span class="rz rz-t" data-rz="t" aria-hidden="true"></span>':''}${!sp||it.e._j===it.e._n?`<span class="rz rz-b ${h<30?'out':''}" data-rz="b" aria-hidden="true"></span>`:''}</button>`;
     }).join('');
     return `<div class="tg-col ${k===t?'today':''}" data-act="slot" data-k="${k}" aria-label="${fmt(d,{weekday:'long',month:'long',day:'numeric'})}">${prayerHTML(k,H)}${blocks}${k===t?`<div class="now" style="top:${nowM/60*H}px"></div>`:''}</div>`;
   }).join('');
