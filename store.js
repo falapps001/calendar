@@ -1,7 +1,8 @@
 // Local persistence: one IndexedDB key-value store, with localStorage as a fallback.
-const DB = 'daybook';
+// Names are unique to this app: every app on falapps001.github.io shares the same browser storage.
+const DB = 'daybook-calendar-app';
 const ST = 'kv';
-const LS = 'daybook-state';
+const LS = 'daybook-calendar-app-state';
 let dbp = null;
 
 function open() {

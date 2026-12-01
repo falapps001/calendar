@@ -1,4 +1,4 @@
-const VERSION='1.0.2';
+const VERSION='1.0.3';
 import { loadState, saveState, clearState, askPersistent } from './store.js';
 import * as FB from './firebase.js';
 import { syncNow, ensureBase } from './sync.js';
@@ -63,13 +63,21 @@ function fresh(){
     {id:'work',name:'Work',color:'#5b8def'},{id:'personal',name:'Personal',color:'#3fb27f'},
     {id:'health',name:'Health',color:'#2aa9bb'},{id:'family',name:'Family',color:'#e8913a'},
     {id:'study',name:'Study',color:'#9b7bea'},{id:'finance',name:'Finance',color:'#c9a227'}];
-  return{v:1,auth:null,dev:{id:uid(),...deviceInfo()},cats,events:[],tasks:[],devices:[],
+  return{v:1,app:'daybook',auth:null,dev:{id:uid(),...deviceInfo()},cats,events:[],tasks:[],devices:[],
     settings:{weekStart:1,defView:'month',clock:24,theme:'system',weather:true,hol:{jp:true,id:false,isl:false},hijriAdj:0,
       loc:{name:'Toyota',region:'Aichi, Japan',lat:35.0824,lon:137.1563}},
     sync:{last:0,pending:0,backup:null,lastPull:0,editAt:0},base:{},ui:{},wxc:null,holx:null,holAt:0};
 }
 
-let D=(await loadState())||fresh();
+// Only accept saved data that is really Daybook's; fill in anything missing from older versions.
+function normalize(x){
+  const f=fresh();
+  if(!x||typeof x!=='object'||x.v!==1||!Array.isArray(x.cats)||!Array.isArray(x.events)||!Array.isArray(x.tasks))return f;
+  for(const k in f)if(x[k]===undefined||x[k]===null&&f[k]!==null)x[k]=f[k];
+  x.settings={...f.settings,...(x.settings||{})};x.sync={...f.sync,...(x.sync||{})};x.ui=x.ui||{};
+  return x;
+}
+let D=normalize(await loadState());
 if(!D.dev)D.dev={id:uid(),...deviceInfo()};
 D.devices=D.devices||[];ensureBase(D);
 H=D.settings.hourH||44;
