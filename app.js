@@ -1,4 +1,4 @@
-const VERSION='1.4.0';
+const VERSION='1.4.1';
 import { loadState, saveState, clearState, askPersistent } from './store.js';
 import * as FB from './firebase.js';
 import { syncNow, ensureBase } from './sync.js';
@@ -515,12 +515,19 @@ function prayersOn(k){
   if(!PT.has(id)){if(PT.size>400)PT.clear();let v=[];try{v=prayerTimes(k,L)}catch(e){}PT.set(id,v)}
   return PT.get(id);
 }
-const prayerHTML=(k,H)=>prayersOn(k).map((p,i,a)=>{
-  const len=p.id==='imsak'&&a[i+1]?Math.min(15,a[i+1].min-p.min):15,m=Math.max(0,Math.min(1440-len,p.min));
-  // Imsak is only 10 min before Subuh: its label rides on Subuh's row
-  if(p.id==='imsak')return `<div class="pr pr-i" style="top:${m/60*H}px;height:${len/60*H}px" aria-hidden="true"></div>`;
-  const im=p.id==='fajr'&&a[i-1]&&a[i-1].id==='imsak'?`<em>Imsak <small>${timeLabel(hm(a[i-1].min))}</small> · </em>`:'';
-  return `<div class="pr" style="top:${m/60*H}px;height:${len/60*H}px" aria-hidden="true"><span>${im}${p.name} <small>${timeLabel(hm(p.min))}</small></span></div>`}).join('');
+// Floating chips on top of events (like Google's overlapping events): right-aligned, taps pass through.
+const prayerHTML=(k,H)=>{
+  const P=prayersOn(k),out=[],lab=x=>`${x.name} <small>${timeLabel(hm(x.min))}</small>`;
+  const chip=(m,len,txt)=>{const h=Math.max(15,len/60*H),t=Math.max(0,Math.min(24*H-h,m/60*H));
+    return `<div class="pr" style="top:${t}px;height:${h}px" aria-hidden="true"><span>${txt}</span></div>`};
+  for(let i=0;i<P.length;i++){const p=P[i],n=P[i+1];
+    // Imsak is 10 min before Subuh: when the two chips would collide, show them as one chip
+    if(p.id==='imsak'&&n&&n.id==='fajr'&&(n.min-p.min)/60*H<15){out.push(chip(p.min,n.min-p.min+15,`<em>${lab(p)} · </em>${lab(n)}`));i++;continue}
+    out.push(chip(p.min,p.id==='imsak'&&n?Math.min(15,n.min-p.min):15,lab(p)))}
+  return out.join('');
+};
+// Schedule: one compact line per listed day
+const prayerRow=k=>{const P=prayersOn(k);return P.length?`<div class="se pr-r"><span class="se-t"></span><span class="pr-l">${P.map(p=>`<span>${p.name} <b>${timeLabel(hm(p.min))}</b></span>`).join('')}</span></div>`:''};
 const holPill=(h,tag='span')=>`<${tag} class="ev-p hol ${h.src}" title="${esc(h.name)}">${esc(h.name)}</${tag}>`;
 function hijriLabel(k){if(!holOn().isl)return'';const h=hijri(parse(k));return h?`${h.d} ${HM[h.m-1]} ${h.y}`:''}
 function setZoom(nh,anchor){
@@ -539,7 +546,7 @@ function viewSchedule(){
     const d=addDays(s,i),k=key(d),evs=eventsOn(k),tks0=tasksOn(k,false),TL=3,more=tks0.length>TL&&!U.exp.has(k),tks=more?tks0.slice(0,TL-1):tks0;
     const hs=holsOn(k);if(!evs.length&&!tks.length&&!hs.length&&k!==t)continue;
     if(d.getMonth()!==lastM){flush();lastM=d.getMonth();out+=`<p class="sect-h">${fmt(d,{month:'long',year:'numeric'})}</p>`}
-    const list=hs.map(h=>`<div class="se hol-r"><span class="se-t"></span><span class="hol-t ${h.src}">${esc(h.name)}</span></div>`).join('')+(evs.length||tks.length||hs.length?evs.map(e=>{
+    const list=hs.map(h=>`<div class="se hol-r"><span class="se-t"></span><span class="hol-t ${h.src}">${esc(h.name)}</span></div>`).join('')+prayerRow(k)+(evs.length||tks.length||hs.length?evs.map(e=>{
       let tm,du;
       if(e.allDay){tm='All day';const n=(e._n||0)+1;du=n>1?`Day ${(e._j||0)+1} of ${n}`:''}
       else{tm=`${timeLabel(e.start)}<small>${timeLabel(e.finish)}</small>`;du=e._n?(e._j?`Continued from ${DOW[parse(e._occ).getDay()]} · ${durLabel(evDur(e))}`:`${durLabel(evDur(e))} · ends ${DOW[addDays(parse(e._occ),e._n).getDay()]}`):durLabel(toMin(e.finish)-toMin(e.start))}
