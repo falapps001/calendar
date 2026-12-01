@@ -1,8 +1,9 @@
-const VERSION='1.3.1';
+const VERSION='1.4.0';
 import { loadState, saveState, clearState, askPersistent } from './store.js';
 import * as FB from './firebase.js';
 import { syncNow, ensureBase } from './sync.js';
 import { wmo, fetchForecast, searchCity } from './weather.js';
+import { prayerTimes, methodFor, METHODS } from './prayer.js';
 let H=44;
 const $=s=>document.querySelector(s);
 const pad=n=>String(n).padStart(2,'0');
@@ -235,7 +236,7 @@ function catMenuHTML(w){
   const box=on=>`<span class="cbx ${on?'on':''}" aria-hidden="true">${on?IC.check:''}</span>`;
   return `<button class="mi" role="menuitemcheckbox" aria-checked="${all}" data-act="filter" data-w="${w}" data-v="all" data-keep>${box(all)}<i class="all"></i>All categories</button><div class="msep"></div>`+
     activeCats().map(c=>`<button class="mi" role="menuitemcheckbox" aria-checked="${!h.has(c.id)}" style="--c:${c.color}" data-act="filter" data-w="${w}" data-v="${c.id}" data-hold="${c.id}" data-keep>${box(!h.has(c.id))}<i></i>${esc(c.name)}</button>`).join('')+
-    (w==='cf'?`<div class="msep"></div><p class="mhint" style="padding-bottom:2px">Holidays &amp; calendars</p>`+[['jp','Japan holidays','var(--danger)'],['id','Indonesia holidays','var(--warn)'],['isl','Islamic calendar','var(--good)']].map(([v,l,c])=>`<button class="mi" role="menuitemcheckbox" aria-checked="${!!holOn()[v]}" style="--c:${c}" data-act="holT" data-w="${w}" data-v="${v}" data-keep>${box(!!holOn()[v])}<i></i>${l}</button>`).join(''):'')+
+    (w==='cf'?`<div class="msep"></div><p class="mhint" style="padding-bottom:2px">Holidays &amp; calendars</p>`+[['jp','Japan holidays','var(--danger)'],['id','Indonesia holidays','var(--warn)'],['isl','Islamic calendar','var(--good)'],['pr','Prayer times','var(--pr)']].map(([v,l,c])=>`<button class="mi" role="menuitemcheckbox" aria-checked="${!!holOn()[v]}" style="--c:${c}" data-act="holT" data-w="${w}" data-v="${v}" data-keep>${box(!!holOn()[v])}<i></i>${l}${v==='pr'?`<small class="mi-s">${METHODS[methodFor(loc())].short}</small>`:''}</button>`).join(''):'')+
     `<div class="msep"></div><button class="mi" data-act="newCat"><i class="add"></i>New category</button>`+
     (arch?`<button class="mi" data-act="showArchived"><i style="--c:var(--line)"></i>Archived (${arch})</button>`:'')+
     `<p class="mhint">Tick the categories to show. Hold one to rename, recolor or archive it.</p>`;
@@ -377,7 +378,7 @@ function viewGrid(n){
       const sp=!!it.e._n,du=durLabel(sp?evDur(it.e):toMin(it.e.finish)-it.s),tm=n>=7?`${timeLabel(it.e.start)}${du?` · ${du}`:''}`:`${timeLabel(it.e.start)}–${timeLabel(it.e.finish)}${du?` · ${du}`:''}`;
       return `<button class="eb ${sp?'span':''}" style="--c:${col(it.e)};--f:${fil(it.e)};top:${it.s/60*H+1}px;height:${h}px;left:calc(${it.c} * 100% / ${it.n});width:calc(100% / ${it.n} - 2px)" data-act="editEvent" data-id="${it.e.id}" data-occ="${it.e._occ||''}" aria-label="${esc(it.e.title)}, ${timeLabel(it.e.start)} to ${timeLabel(it.e.finish)}"><span class="eb-i"><b>${esc(it.e.title)}</b>${h>22?`<small>${tm}</small>`:''}</span>${(!sp||!it.e._j)&&h>=36?'<span class="rz rz-t" data-rz="t" aria-hidden="true"></span>':''}${!sp||it.e._j===it.e._n?`<span class="rz rz-b ${h<30?'out':''}" data-rz="b" aria-hidden="true"></span>`:''}</button>`;
     }).join('');
-    return `<div class="tg-col ${k===t?'today':''}" data-act="slot" data-k="${k}" aria-label="${fmt(d,{weekday:'long',month:'long',day:'numeric'})}">${blocks}${k===t?`<div class="now" style="top:${nowM/60*H}px"></div>`:''}</div>`;
+    return `<div class="tg-col ${k===t?'today':''}" data-act="slot" data-k="${k}" aria-label="${fmt(d,{weekday:'long',month:'long',day:'numeric'})}">${prayerHTML(k,H)}${blocks}${k===t?`<div class="now" style="top:${nowM/60*H}px"></div>`:''}</div>`;
   }).join('');
   const wn=weekNo(n===7?s:wkStart(s));
   return `<div class="tg" data-n="${n}" style="--H:${H}px"><div class="tg-head" style="--n:${n}"><div class="tg-wk" title="Week ${wn}">W${wn}</div>${head}</div>${ad}
@@ -507,6 +508,19 @@ function holsOn(k){
   return out;
 }
 const isRed=k=>holsOn(k).some(h=>h.red);
+// Prayer times: computed on the device for the weather location (prayer.js), shown in the time grid only.
+const PT=new Map();
+function prayersOn(k){
+  if(!holOn().pr)return[];const L=loc(),id=k+'|'+L.lat+'|'+L.lon;
+  if(!PT.has(id)){if(PT.size>400)PT.clear();let v=[];try{v=prayerTimes(k,L)}catch(e){}PT.set(id,v)}
+  return PT.get(id);
+}
+const prayerHTML=(k,H)=>prayersOn(k).map((p,i,a)=>{
+  const len=p.id==='imsak'&&a[i+1]?Math.min(15,a[i+1].min-p.min):15,m=Math.max(0,Math.min(1440-len,p.min));
+  // Imsak is only 10 min before Subuh: its label rides on Subuh's row
+  if(p.id==='imsak')return `<div class="pr pr-i" style="top:${m/60*H}px;height:${len/60*H}px" aria-hidden="true"></div>`;
+  const im=p.id==='fajr'&&a[i-1]&&a[i-1].id==='imsak'?`<em>Imsak <small>${timeLabel(hm(a[i-1].min))}</small> · </em>`:'';
+  return `<div class="pr" style="top:${m/60*H}px;height:${len/60*H}px" aria-hidden="true"><span>${im}${p.name} <small>${timeLabel(hm(p.min))}</small></span></div>`}).join('');
 const holPill=(h,tag='span')=>`<${tag} class="ev-p hol ${h.src}" title="${esc(h.name)}">${esc(h.name)}</${tag}>`;
 function hijriLabel(k){if(!holOn().isl)return'';const h=hijri(parse(k));return h?`${h.d} ${HM[h.m-1]} ${h.y}`:''}
 function setZoom(nh,anchor){

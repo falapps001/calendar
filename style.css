@@ -681,3 +681,15 @@ mark{background:color-mix(in srgb,var(--accent) 30%,transparent);color:inherit;b
 .chex .in{height:32px;width:104px;font-family:var(--mono);font-size:13px;text-transform:uppercase}
 .chex input[type=color]{width:34px;height:32px;padding:0;border:1px solid var(--line);border-radius:8px;background:none;cursor:pointer}
 .chex .btn{height:32px;padding:0 12px}
+
+/* prayer times (time grid) */
+:root{--pr:#4db6ac}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--pr:#00897b}}
+:root[data-theme="light"]{--pr:#00897b}
+.pr{position:absolute;left:0;right:0;z-index:0;pointer-events:none;background:color-mix(in srgb,var(--pr) 12%,transparent);border-top:1.5px solid var(--pr);overflow:hidden}
+.pr span{position:absolute;right:3px;top:0;max-width:calc(100% - 4px);font-size:9px;line-height:11px;font-weight:600;color:var(--pr);white-space:nowrap;overflow:hidden;text-overflow:clip}
+.pr small{font-size:9px;font-weight:500;font-variant-numeric:tabular-nums}
+@media (max-width:760px){.tg[data-n="7"] .pr small,.tg[data-n="7"] .pr em,.tg[data-n="3"] .pr em{display:none}}
+.pr em{font-style:normal}
+.pr-i{border-top-style:dashed;background:color-mix(in srgb,var(--pr) 6%,transparent)}
+.mi-s{margin-left:auto;padding-left:8px;font-size:10.5px;color:var(--muted);font-weight:400}
