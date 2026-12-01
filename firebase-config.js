@@ -5,19 +5,16 @@
 // Isi dari Firebase Console → Project settings → General → Your apps → Web app (</>) → SDK setup and
 // configuration → Config. Lihat PANDUAN.md bagian B.
 // Nilai ini bukan rahasia; data dilindungi oleh login + firestore.rules.
-// Selama CONFIG = null, aplikasi tetap bisa dipakai tetapi tanpa sinkron (data hanya di perangkat ini).
+// Isi CONFIG dengan null untuk memakai aplikasi tanpa sinkron (data hanya di perangkat ini).
 
-export const CONFIG = null;
-/* Contoh setelah diisi:
 export const CONFIG = {
-  apiKey: "AIza...",
-  authDomain: "daybook-xxxxx.firebaseapp.com",
-  projectId: "daybook-xxxxx",
-  storageBucket: "daybook-xxxxx.firebasestorage.app",
-  messagingSenderId: "123456789012",
-  appId: "1:123456789012:web:abcdef123456"
+  apiKey: "AIzaSyAFo5kZliwvCUfIyB_G9wpC7Wi1MJRtLxw",
+  authDomain: "daybook-dbf33.firebaseapp.com",
+  projectId: "daybook-dbf33",
+  storageBucket: "daybook-dbf33.firebasestorage.app",
+  messagingSenderId: "215803482415",
+  appId: "1:215803482415:web:09ff66a728fea6f78411da"
 };
-*/
 
 // Versi library Firebase (dikunci supaya tidak berubah sendiri).
 export const SDK = '12.19.0';
