@@ -1,4 +1,4 @@
-# Daybook
+# Calendar
 
 A compact personal calendar and to-do list for Android, iPhone and laptop. It is an installable web app
 (PWA) that works offline and syncs between devices. Everything runs on free tiers: GitHub Pages for
@@ -35,7 +35,7 @@ CDN at a pinned version.
 
 ## Data layout
 All data lives under `users/{uid}/` in Firestore:
-`daybook/{type}:{id}` holds one event, task or category (`{ t, j, del, ts, u }`), plus `settings:main`;
-`daybookDevices/{id}` lists the devices. Deleted records stay as small tombstones so deletions sync.
+`calendar/{type}:{id}` holds one event, task or category (`{ t, j, del, ts, u }`), plus `settings:main`;
+`calendarDevices/{id}` lists the devices. Deleted records stay as small tombstones so deletions sync.
 
 Tests: `npm test` runs the sync tests (Node.js 20 or newer, no dependencies).

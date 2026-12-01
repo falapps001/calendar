@@ -1,5 +1,5 @@
 {
-  "about": "Corrections for Daybook's built-in holiday calculation. jp is refreshed weekly from the Japanese Cabinet Office by .github/workflows/holidays.yml. Edit id and isl by hand when Indonesia publishes its official list (SKB) or after sidang isbat: add {\"YYYY-MM-DD\": \"Name\"}, remove [\"YYYY-MM-DD\"].",
+  "about": "Corrections for Calendar's built-in holiday calculation. jp is refreshed weekly from the Japanese Cabinet Office by .github/workflows/holidays.yml. Edit id and isl by hand when Indonesia publishes its official list (SKB) or after sidang isbat: add {\"YYYY-MM-DD\": \"Name\"}, remove [\"YYYY-MM-DD\"].",
   "updated": "2026-12-01",
   "jp": {
     "source": "https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv",

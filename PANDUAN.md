@@ -1,8 +1,8 @@
-# Panduan Pemasangan Daybook
+# Panduan Pemasangan Calendar
 
 Cukup sekali, sekitar 10 menit, dan semuanya bisa dari HP. Semua layanan yang dipakai **gratis**.
 
-Daybook memakai **proyek Firebase sendiri**, terpisah dari Habit Log. Sampai config Firebase diisi
+Calendar memakai **proyek Firebase sendiri**, terpisah dari Habit Log. Sampai config Firebase diisi
 (Bagian B), aplikasi sudah bisa dipakai, tetapi datanya hanya tersimpan di perangkat itu.
 
 ---
@@ -11,14 +11,14 @@ Daybook memakai **proyek Firebase sendiri**, terpisah dari Habit Log. Sampai con
 
 ### 1. Buat repository baru
 1. Buka https://github.com/new (di HP bisa lewat browser).
-2. Isi **Repository name** dengan `daybook`.
+2. Isi **Repository name** dengan `calendar`.
 3. Pilih **Public**. GitHub Pages gratis hanya untuk repo public. Yang terlihat publik hanya kode
    aplikasinya; data kamu tetap aman di Firebase dan hanya bisa dibaca akunmu.
 4. Klik **Create repository**.
 
 ### 2. Masukkan file aplikasi
 Pilih salah satu:
-- **Lewat Claude Code (paling mudah):** beri tahu Claude bahwa repo `daybook` sudah dibuat. Claude akan
+- **Lewat Claude Code (paling mudah):** beri tahu Claude bahwa repo `calendar` sudah dibuat. Claude akan
   menghubungkannya ke sesi dan mengunggah semua file.
 - **Manual:** di halaman repo, klik **Add file → Upload files**, lalu seret **semua isi folder ini**,
   termasuk folder `icons`, `scripts`, `test`, dan `.github`. Klik **Commit changes**.
@@ -26,7 +26,7 @@ Pilih salah satu:
 ### 3. Nyalakan GitHub Pages
 1. Di repo, buka **Settings → Pages**.
 2. Untuk Source, pilih **Deploy from a branch**. Branch: **main**, folder **/ (root)**, lalu klik **Save**.
-3. Tunggu 1–2 menit. Alamat aplikasinya akan menjadi `https://falapps001.github.io/daybook/`.
+3. Tunggu 1–2 menit. Alamat aplikasinya akan menjadi `https://falapps001.github.io/calendar/`.
 
 ### 4. Izinkan pembaruan hari libur otomatis
 1. Di repo, buka **Settings → Actions → General**.
@@ -43,7 +43,7 @@ Semua langkah ini bisa dilakukan dari browser HP. Kalau tampilannya terlalu keci
 
 ### 5. Buat proyek
 1. Buka https://console.firebase.google.com, lalu masuk dengan akun Google-mu.
-2. Klik **Create a project** (atau **Add project**), isi nama `daybook`, lalu klik **Continue**.
+2. Klik **Create a project** (atau **Add project**), isi nama `calendar`, lalu klik **Continue**.
 3. Google Analytics boleh dimatikan, karena tidak dibutuhkan. Klik **Create project**, tunggu, lalu
    klik **Continue**.
 
@@ -73,11 +73,11 @@ Semua langkah ini bisa dilakukan dari browser HP. Kalau tampilannya terlalu keci
 
 ### 8. Izinkan alamat GitHub Pages
 1. Buka **Authentication → Settings → Authorized domains → Add domain**.
-2. Isi `falapps001.github.io` (tanpa `https://` dan tanpa `/daybook`), lalu klik **Add**.
+2. Isi `falapps001.github.io` (tanpa `https://` dan tanpa `/calendar`), lalu klik **Add**.
 
 ### 9. Ambil config dan masukkan ke aplikasi
 1. Klik ikon ⚙️ di samping **Project Overview → Project settings**.
-2. Di bagian **Your apps**, klik ikon **Web** (`</>`). Isi nickname `Daybook`, jangan centang Firebase
+2. Di bagian **Your apps**, klik ikon **Web** (`</>`). Isi nickname `Calendar`, jangan centang Firebase
    Hosting, lalu klik **Register app**.
 3. Akan muncul kode berisi `const firebaseConfig = { apiKey: ..., authDomain: ..., ... }`. Salin bagian
    di dalam kurung kurawal itu.
@@ -100,7 +100,7 @@ aplikasimu: buka **Authentication → Settings → User actions**, hilangkan cen
 ## Bagian C — Mulai memakai
 
 ### 10. Buat akun atau masuk
-1. Buka `https://falapps001.github.io/daybook/`.
+1. Buka `https://falapps001.github.io/calendar/`.
 2. Ketuk ikon **Settings** di kanan atas.
 3. Ketuk **Create account** (email + password minimal 6 karakter). Di perangkat lain, pakai **Sign in**.
 4. Data yang sudah kamu isi sebelum masuk akan ikut tersimpan ke akun.
@@ -167,7 +167,7 @@ berubah. Bagian `jp` diisi otomatis, jadi tidak perlu diedit.
 
 ## Memperbarui aplikasi
 Kalau ada versi baru, unggah ulang file yang berubah, lalu naikkan angka versi di baris
-`const V = 'daybook-1.0.0'` di `sw.js`, misalnya menjadi `1.0.1`. Dengan begitu semua perangkat
+`const V = 'falapps-calendar-1.1.0'` di `sw.js`, misalnya menjadi `1.0.1`. Dengan begitu semua perangkat
 mengambil versi terbaru.
 
 ## Kalau ada masalah

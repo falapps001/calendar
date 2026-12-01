@@ -1,9 +1,9 @@
 // Incremental sync, independent of Firebase so it can be tested with a fake backend.
 //
 // Remote layout (all under users/{uid}/):
-//   daybook/{type}:{id}    { t, j: JSON of the record, del, ts: client ms, u: server time }
+//   calendar/{type}:{id}    { t, j: JSON of the record, del, ts: client ms, u: server time }
 //       type = events | tasks | cats, plus one doc "settings:main"
-//   daybookDevices/{id}    { name, kind, last }
+//   calendarDevices/{id}    { name, kind, last }
 //
 // Each sync only sends records whose content changed since the last sync (found by
 // comparing a small hash per record) and only downloads documents written since the
@@ -87,7 +87,7 @@ export function applyRemote(D, docs, pending) {
 
 export function toWrites(changes, now) {
   return changes.map(w => ({
-    path: `daybook/${w.id}`,
+    path: `calendar/${w.id}`,
     data: w.del
       ? { t: w.t, j: '', del: true, ts: now, u: SERVER_TS }
       : { t: w.t, j: JSON.stringify(w.data), del: false, ts: now, u: SERVER_TS }
@@ -105,7 +105,7 @@ export async function syncNow(D, be, device) {
   const changes = localChanges(D);
   const now = Date.now();
   const writes = toWrites(changes, now);
-  writes.push({ path: `daybookDevices/${device.id}`, data: { name: device.name, kind: device.kind, last: now } });
+  writes.push({ path: `calendarDevices/${device.id}`, data: { name: device.name, kind: device.kind, last: now } });
   await be.commit(writes);
   for (const w of changes) {
     if (w.t === 'settings') D.base.settings = w.h;

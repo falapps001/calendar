@@ -14,7 +14,7 @@ function fakeServer() {
         for (const w of writes) {
           const data = { ...w.data };
           for (const k in data) if (data[k] === SERVER_TS) data[k] = Date.now() + (clock++);
-          if (w.path.startsWith('daybook/')) docs.set(w.path.slice(8), { id: w.path.slice(8), ...data });
+          if (w.path.startsWith('calendar/')) docs.set(w.path.slice(9), { id: w.path.slice(9), ...data });
           else devices.set(w.path, data);
         }
       },

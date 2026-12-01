@@ -9,7 +9,7 @@ URL = "https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv"
 PATH = pathlib.Path(__file__).resolve().parent.parent / "holidays.json"
 
 def main():
-    req = urllib.request.Request(URL, headers={"User-Agent": "daybook-holiday-updater"})
+    req = urllib.request.Request(URL, headers={"User-Agent": "falapps-calendar-holiday-updater"})
     raw = urllib.request.urlopen(req, timeout=30).read()
     text = raw.decode("cp932")
     first = datetime.date.today().year - 1

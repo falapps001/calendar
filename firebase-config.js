@@ -1,7 +1,7 @@
 // ============================================================
 //  KONFIGURASI FIREBASE
 // ============================================================
-// Daybook memakai proyek Firebase sendiri (terpisah dari Habit Log).
+// Calendar memakai proyek Firebase sendiri (terpisah dari Habit Log dan aplikasi lain).
 // Isi dari Firebase Console → Project settings → General → Your apps → Web app (</>) → SDK setup and
 // configuration → Config. Lihat PANDUAN.md bagian B.
 // Nilai ini bukan rahasia; data dilindungi oleh login + firestore.rules.

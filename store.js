@@ -1,11 +1,21 @@
 // Local persistence: one IndexedDB key-value store, with localStorage as a fallback.
 // Names are unique to this app: every app on falapps001.github.io shares the same browser storage.
-const DB = 'daybook-calendar-app';
+const DB = 'falapps-calendar';
 const ST = 'kv';
-const LS = 'daybook-calendar-app-state';
+const LS = 'falapps-calendar-state';
+// Calendar 1.0.3 saved under these names for a short time; read them once, then remove them.
+const OLD_DB = 'daybook-calendar-app', OLD_LS = 'daybook-calendar-app-state';
 let dbp = null;
 
-function open() {
+function open(name = DB) {
+  if (name !== DB) {
+    return new Promise((resolve, reject) => {
+      const r = indexedDB.open(name, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore(ST);
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+  }
   if (!dbp) {
     dbp = new Promise((resolve, reject) => {
       const r = indexedDB.open(DB, 1);
@@ -31,6 +41,23 @@ function tx(mode, fn) {
   }));
 }
 
+async function loadLegacy() {
+  let v = null;
+  try {
+    const db = await timeout(open(OLD_DB), 2000);
+    v = await timeout(new Promise((res, rej) => { const g = db.transaction(ST).objectStore(ST).get('state'); g.onsuccess = () => res(g.result); g.onerror = () => rej(g.error); }), 2000);
+    db.close();
+  } catch (e) { /* none */ }
+  if (!v) { try { const s = localStorage.getItem(OLD_LS); v = s ? JSON.parse(s) : null; } catch (e) { /* none */ } }
+  if (v) {
+    try { indexedDB.deleteDatabase(OLD_DB); } catch (e) { /* ignore */ }
+    try { localStorage.removeItem(OLD_LS); } catch (e) { /* ignore */ }
+  } else {
+    try { indexedDB.deleteDatabase(OLD_DB); } catch (e) { /* ignore */ }
+  }
+  return v;
+}
+
 export async function loadState() {
   try {
     const v = await timeout(tx('readonly', s => s.get('state')), 2500);
@@ -38,8 +65,9 @@ export async function loadState() {
   } catch (e) { /* fall through */ }
   try {
     const s = localStorage.getItem(LS);
-    return s ? JSON.parse(s) : null;
-  } catch (e) { return null; }
+    if (s) return JSON.parse(s);
+  } catch (e) { /* fall through */ }
+  return loadLegacy();
 }
 
 export async function saveState(state) {

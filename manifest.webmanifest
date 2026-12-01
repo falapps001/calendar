@@ -1,6 +1,7 @@
 {
-  "name": "Daybook",
-  "short_name": "Daybook",
+  "id": "./?app=falapps-calendar",
+  "name": "Calendar",
+  "short_name": "Calendar",
   "description": "A compact personal calendar and to-do list that works offline and syncs between your devices.",
   "start_url": "./",
   "scope": "./",

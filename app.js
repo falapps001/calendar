@@ -1,4 +1,4 @@
-const VERSION='1.0.3';
+const VERSION='1.1.0';
 import { loadState, saveState, clearState, askPersistent } from './store.js';
 import * as FB from './firebase.js';
 import { syncNow, ensureBase } from './sync.js';
@@ -63,16 +63,17 @@ function fresh(){
     {id:'work',name:'Work',color:'#5b8def'},{id:'personal',name:'Personal',color:'#3fb27f'},
     {id:'health',name:'Health',color:'#2aa9bb'},{id:'family',name:'Family',color:'#e8913a'},
     {id:'study',name:'Study',color:'#9b7bea'},{id:'finance',name:'Finance',color:'#c9a227'}];
-  return{v:1,app:'daybook',auth:null,dev:{id:uid(),...deviceInfo()},cats,events:[],tasks:[],devices:[],
+  return{v:1,app:'falapps-calendar',auth:null,dev:{id:uid(),...deviceInfo()},cats,events:[],tasks:[],devices:[],
     settings:{weekStart:1,defView:'month',clock:24,theme:'system',weather:true,hol:{jp:true,id:false,isl:false},hijriAdj:0,
       loc:{name:'Toyota',region:'Aichi, Japan',lat:35.0824,lon:137.1563}},
     sync:{last:0,pending:0,backup:null,lastPull:0,editAt:0},base:{},ui:{},wxc:null,holx:null,holAt:0};
 }
 
-// Only accept saved data that is really Daybook's; fill in anything missing from older versions.
+// Only accept saved data that is really this app's; fill in anything missing from older versions.
 function normalize(x){
   const f=fresh();
-  if(!x||typeof x!=='object'||x.v!==1||!Array.isArray(x.cats)||!Array.isArray(x.events)||!Array.isArray(x.tasks))return f;
+  if(!x||typeof x!=='object'||x.v!==1||!['falapps-calendar','daybook'].includes(x.app)||!Array.isArray(x.cats)||!Array.isArray(x.events)||!Array.isArray(x.tasks))return f;
+  x.app='falapps-calendar';
   for(const k in f)if(x[k]===undefined||x[k]===null&&f[k]!==null)x[k]=f[k];
   x.settings={...f.settings,...(x.settings||{})};x.sync={...f.sync,...(x.sync||{})};x.ui=x.ui||{};
   return x;
@@ -623,7 +624,7 @@ function viewSettings(){
       <button class="sr" data-act="restore"><span class="sr-m"><b>Restore from backup</b><small>Choose a backup .json file</small></span><span class="chev">${IC.chev}</span></button>
     </div></section>
     <p class="note">Back up once a month and keep the file in Google Drive.</p>
-    <p class="note" style="margin-top:0">Daybook ${VERSION}</p>
+    <p class="note" style="margin-top:0">Calendar ${VERSION}</p>
   </div>`;
 }
 
@@ -1047,9 +1048,9 @@ const A={
     changed();render();
   },
   backup:()=>{
-    const data={app:'daybook',version:1,exported:new Date().toISOString(),cats:D.cats,events:D.events,tasks:D.tasks,settings:D.settings};
+    const data={app:'falapps-calendar',version:1,exported:new Date().toISOString(),cats:D.cats,events:D.events,tasks:D.tasks,settings:D.settings};
     const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,1)],{type:'application/json'}));
-    const a=document.createElement('a');a.href=url;a.download=`daybook-backup-${TODAY()}.json`;document.body.appendChild(a);a.click();a.remove();
+    const a=document.createElement('a');a.href=url;a.download=`calendar-backup-${TODAY()}.json`;document.body.appendChild(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),4000);D.sync.backup=Date.now();save();render();toast('Backup saved. Keep the file in Google Drive.');
   },
   restore:()=>$('#restoreFile').click(),
@@ -1406,11 +1407,11 @@ async function boot(){
   applyTheme();render();askPersistent();
   $('#restoreFile').addEventListener('change',async ev=>{
     const f=ev.target.files[0];ev.target.value='';if(!f)return;
-    try{const j=JSON.parse(await f.text());if(j.app!=='daybook'||!Array.isArray(j.events)||!Array.isArray(j.tasks)||!Array.isArray(j.cats))throw 0;
+    try{const j=JSON.parse(await f.text());if(!['falapps-calendar','daybook'].includes(j.app)||!Array.isArray(j.events)||!Array.isArray(j.tasks)||!Array.isArray(j.cats))throw 0;
       const snap=JSON.stringify({cats:D.cats,events:D.events,tasks:D.tasks});
       D.cats=j.cats;D.events=j.events;D.tasks=j.tasks;if(j.settings)Object.assign(D.settings,j.settings);
       changed();render();toast(`Restored ${plural(j.events.length,'event')} and ${plural(j.tasks.length,'task')}`,()=>{Object.assign(D,JSON.parse(snap));changed();render()});
-    }catch(e){toast('That file is not a Daybook backup')}
+    }catch(e){toast('That file is not a Calendar backup')}
   });
   if(FB.configured){try{const u=await FB.currentUser();if(u){D.auth=u;save()}else if(D.auth){D.auth=null;save()}}catch(e){}}
   renderHeader();

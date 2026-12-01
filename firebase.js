@@ -83,7 +83,7 @@ export async function backend(uid) {
   };
   return {
     async since(ms) {
-      const q = ms ? query(col('daybook'), where('u', '>=', Timestamp.fromMillis(ms))) : col('daybook');
+      const q = ms ? query(col('calendar'), where('u', '>=', Timestamp.fromMillis(ms))) : col('calendar');
       const r = await getDocs(q);
       return r.docs.map(d => ({ id: d.id, ...d.data() }));
     },
@@ -95,9 +95,9 @@ export async function backend(uid) {
       }
     },
     async devices() {
-      const r = await getDocs(col('daybookDevices'));
+      const r = await getDocs(col('calendarDevices'));
       return r.docs.map(d => ({ id: d.id, ...d.data() }));
     },
-    removeDevice: id => deleteDoc(ref(`daybookDevices/${id}`))
+    removeDevice: id => deleteDoc(ref(`calendarDevices/${id}`))
   };
 }
