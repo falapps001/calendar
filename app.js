@@ -1,4 +1,4 @@
-const VERSION='1.1.0';
+const VERSION='1.2.0';
 import { loadState, saveState, clearState, askPersistent } from './store.js';
 import * as FB from './firebase.js';
 import { syncNow, ensureBase } from './sync.js';
@@ -42,6 +42,11 @@ const IC={
   task:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M8.3 12.3l2.6 2.6 4.9-5.4"/></svg>',
   panel:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg>',
   edit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>',
+  copy:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/></svg>',
+  trash:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></svg>',
+  clock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  tag:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3-8.7 8.7z"/><circle cx="8.5" cy="8.5" r="1.5"/></svg>',
+  notes:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 11h16M4 16h10"/></svg>',
   caret:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5l5.5 5.5 5.5-5.5"/></svg>',
   chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 6l6 6-6 6"/></svg>',
   phone:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>',
@@ -792,6 +797,37 @@ function authSheet(mode){
     <div class="auth-f">${up?`Already have an account? <button type="button" class="lnk" data-act="authMode" data-v="signin">Sign in</button>`:`<button type="button" class="lnk" data-act="forgot">Forgot password?</button><span>New here? <button type="button" class="lnk" data-act="authMode" data-v="signup">Create account</button></span>`}</div>
   </form>`,'#aEmail');
 }
+// Read-only details of an event (like Google Calendar); Edit opens the form.
+function notesHTML(t){
+  if(!t)return'';const lines=esc(t).split('\n');let out='',ul=false;
+  const link=x=>x.replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>');
+  for(const l of lines){const m=l.match(/^\s*(?:[-•*]|\d+[.)])\s+(.*)$/);
+    if(m){if(!ul){out+='<ul>';ul=true}out+=`<li>${link(m[1])}</li>`}else{if(ul){out+='</ul>';ul=false}out+=l.trim()?`<p>${link(l)}</p>`:''}}
+  return out+(ul?'</ul>':'');
+}
+function eventView(e,occ){
+  const k0=occ||e.date,d0=parse(k0),cy=new Date().getFullYear();
+  const dl=d=>fmt(d,{weekday:'long',month:'long',day:'numeric',...(d.getFullYear()!==cy?{year:'numeric'}:{})});
+  const ds=d=>fmt(d,{weekday:'short',month:'short',day:'numeric',...(d.getFullYear()!==cy?{year:'numeric'}:{})});
+  let when,dur;
+  if(e.allDay){
+    const n=e.end&&e.end>e.date?dayNum(e.end)-dayNum(e.date):0;
+    when=n?`${ds(d0)} – ${ds(addDays(d0,n))}`:dl(d0);dur=`All day${n?` · ${plural(n+1,'day')}`:''}`;
+  }else{
+    const n=spanOf(e);
+    when=n?`${ds(d0)}, ${timeLabel(e.start)} – ${ds(addDays(d0,n))}, ${timeLabel(e.finish)}`:`${dl(d0)}<br>${timeLabel(e.start)} – ${timeLabel(e.finish)}`;
+    dur=durWords(Math.max(0,evDur(e)));
+  }
+  const rl=repeatLabel(e),c=cat(e.cat),w=wx(k0);
+  openSheet(`<div class="evv" style="--c:${c.color}">
+    <div class="evv-bar"><button class="ib" data-act="editEventForm" data-id="${e.id}" data-occ="${occ}" aria-label="Edit" title="Edit">${IC.edit}</button><button class="ib" data-act="dupEvent" data-id="${e.id}" aria-label="Duplicate" title="Duplicate">${IC.copy}</button><button class="ib" data-act="delEvent" data-id="${e.id}" data-occ="${occ}" aria-label="Delete" title="Delete">${IC.trash}</button><button class="ib" data-act="closeSheet" aria-label="Close" title="Close">${IC.x}</button></div>
+    <div class="evv-row evv-t"><i class="evv-sq"></i><div><h2>${esc(e.title)}</h2><p>${when}</p></div></div>
+    <div class="evv-row"><span class="evv-i">${IC.clock}</span><div><p><b>${dur}</b></p>${rl?`<p class="mut">${esc(rl)}</p>`:''}</div></div>
+    <div class="evv-row"><span class="evv-i">${IC.tag}</span><div><p>${esc(c.name)}</p></div></div>
+    ${w?`<div class="evv-row"><span class="evv-i wx-i">${w.i}</span><div><p><span class="lo">${w.mn}°</span> – <span class="hi">${w.mx}°</span>${w.p!=null?` · ☔ ${w.p}%`:''} <span class="mut">· ${esc(loc().name)}</span></p></div></div>`:''}
+    ${e.notes?`<div class="evv-row"><span class="evv-i">${IC.notes}</span><div class="evv-n">${notesHTML(e.notes)}</div></div>`:''}
+  </div>`);
+}
 function archivedSheet(){
   const list=D.cats.filter(c=>c.archived);
   openSheet(`<div class="frm">${sheetHead('Archived categories')}<div class="card">${list.length?list.map(c=>`<div class="sr"><span class="dotc" style="--c:${c.color}"></span><span class="sr-m"><b>${esc(c.name)}</b><small>${plural(D.events.filter(e=>e.cat===c.id).length,'event')} · ${plural(D.tasks.filter(t=>t.cat===c.id).length,'task')}</small></span><button class="btn" data-act="archCat" data-id="${c.id}">Restore</button></div>`).join(''):'<div class="empty">No archived categories.</div>'}</div></div>`);
@@ -942,7 +978,8 @@ const A={
     eventSheet(null,{date:el.dataset.k,start:hm(m)});
   },
   newEvent:el=>eventSheet(null,{date:el.dataset.k||(U.cv==='month'?U.sel:U.cur)}),
-  editEvent:el=>{const e=D.events.find(x=>x.id===el.dataset.id);const occ=el.dataset.occ||el.closest('[data-k]')?.dataset.k;if(e)eventSheet(e,{occ:e.repeat!=='none'&&occ&&occurs(e,occ)?occ:''})},
+  editEvent:el=>{const e=D.events.find(x=>x.id===el.dataset.id);const occ=el.dataset.occ||el.closest('[data-k]')?.dataset.k;if(e)eventView(e,e.repeat!=='none'&&occ&&occurs(e,occ)?occ:'')},
+  editEventForm:el=>{const e=D.events.find(x=>x.id===el.dataset.id);if(e)eventSheet(e,{occ:el.dataset.occ||''})},
   dupEvent:el=>{const e=D.events.find(x=>x.id===el.dataset.id);if(e)eventSheet(null,{copy:JSON.parse(JSON.stringify(e))})},
   delEvent:el=>{
     const i=D.events.findIndex(x=>x.id===el.dataset.id);if(i<0)return;
