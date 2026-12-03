@@ -37,7 +37,7 @@ button{cursor:pointer;background:none;border:0;padding:0;text-align:inherit}
 svg{display:block}
 
 /* header */
-.top{position:relative;flex:none;z-index:6;background:var(--bg);border-bottom:1px solid var(--line);padding-block:8px;display:flex;align-items:center;gap:8px}
+.top{position:relative;flex:none;z-index:6;background:var(--bg);border-bottom:1px solid var(--line);padding-block:calc(8px + env(safe-area-inset-top,0px)) 8px;display:flex;align-items:center;gap:8px}
 .brand{display:flex;align-items:center;gap:9px;margin-right:auto;min-width:0}
 .brand i{width:26px;height:26px;border-radius:8px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;flex:none}
 .brand i svg{width:15px;height:15px}
@@ -390,7 +390,7 @@ button.sr:hover{background:var(--surface-2)}
 
 /* sheet */
 .sh-bg{position:fixed;inset:0;background:var(--scrim);z-index:20;animation:fade .15s}
-.sh{position:fixed;left:0;right:0;bottom:0;z-index:21;background:var(--surface);border:1px solid var(--line);border-bottom:0;border-radius:18px 18px 0 0;max-height:90vh;overflow-y:auto;max-width:520px;margin:0 auto;
+.sh{position:fixed;left:0;right:0;bottom:0;z-index:21;background:var(--surface);border:1px solid var(--line);border-bottom:0;border-radius:18px 18px 0 0;max-height:90vh;max-height:calc(100dvh - env(safe-area-inset-top,0px) - 12px);overflow-y:auto;max-width:520px;margin:0 auto;
   padding:12px max(16px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));animation:up .2s ease-out}
 .sh-h{display:flex;align-items:center;gap:8px}
 .sh-h h2{flex:1;margin:0;font-size:16px;font-weight:650}

@@ -1,4 +1,4 @@
-const VERSION='1.5.1';
+const VERSION='1.5.2';
 import { loadState, saveState, clearState, askPersistent } from './store.js';
 import * as FB from './firebase.js';
 import { syncNow, ensureBase } from './sync.js';
