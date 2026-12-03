@@ -3,7 +3,7 @@
 // Setup: run this script once inside the Scriptable app to sign in, then add a Scriptable
 // widget to your home screen or lock screen and choose this script.
 // Your password is never stored: only a sign-in token, in the iPhone Keychain.
-const SCRIPT_VERSION = '0.1';
+const SCRIPT_VERSION = '0.2';
 
 // ---------- settings ----------
 const FB = { apiKey: 'AIzaSyAFo5kZliwvCUfIyB_G9wpC7Wi1MJRtLxw', project: 'daybook-dbf33' };
@@ -224,11 +224,39 @@ function header(w, now, pr, small) {
   if (pr && !small) { const p = h.addText(`🕌 ${pr.name} ${tl(pr.min)}`); p.font = Font.mediumSystemFont(11); p.textColor = C.pr }
   if (pr && small) { w.addSpacer(1); const p = w.addText(`${pr.name} ${tl(pr.min)}`); p.font = Font.mediumSystemFont(10); p.textColor = C.pr }
 }
+function more(w, n, label, small) {
+  if (n <= 0) return; w.addSpacer(2);
+  const m = w.addText(`+${n} more${label ? ' ' + label : ''}`); m.font = Font.systemFont(small ? 9.5 : 10); m.textColor = C.muted;
+}
+function rows(w, items, max, small, label) {
+  items.slice(0, max).forEach((it, i) => { if (i) w.addSpacer(small ? 3 : 4); row(w, it, small) });
+  more(w, items.length - max, label, small);
+}
+// Share the rows between events and tasks so tasks are never pushed out by a busy day.
+function share(nE, nT, max) {
+  let t = Math.min(nT, Math.max(Math.floor(max / 2), max - nE)), e = Math.min(nE, max - t);
+  t = Math.min(nT, max - e); return [e, t];
+}
 function section(w, label, items, max, small) {
   if (label) { const l = w.addText(label.toUpperCase()); l.font = Font.semiboldSystemFont(9); l.textColor = C.muted; w.addSpacer(2) }
   if (!items.length) { const e = w.addText('Nothing planned'); e.font = Font.systemFont(small ? 11 : 12); e.textColor = C.muted; return }
-  items.slice(0, max).forEach((it, i) => { if (i) w.addSpacer(small ? 3 : 4); row(w, it, small) });
-  if (items.length > max) { w.addSpacer(2); const m = w.addText(`+${items.length - max} more`); m.font = Font.systemFont(10); m.textColor = C.muted }
+  const evs = items.filter(x => x.kind !== 'task'), tks = items.filter(x => x.kind === 'task');
+  if (!evs.length || !tks.length) { rows(w, items, max, small, ''); return }
+  const [e, t] = share(evs.length, tks.length, max - 1); // keep one line for "+N more"
+  rows(w, evs, e, small, evs.length - e > 0 && tks.length > t ? 'events' : '');
+  w.addSpacer(small ? 4 : 6);
+  rows(w, tks, t, small, tks.length - t > 0 ? (tks.length - t === 1 ? 'task' : 'tasks') : '');
+}
+// Medium widget: events on the left, tasks on the right.
+function columns(w, items) {
+  const evs = items.filter(x => x.kind !== 'task'), tks = items.filter(x => x.kind === 'task');
+  if (!evs.length || !tks.length) { section(w, '', items, 5, false); return }
+  const W = Math.min(364, Math.round(Device.screenSize().width * 0.866)), cw = Math.floor((W - 30 - 12) / 2);
+  const h = w.addStack(); h.layoutHorizontally(); h.topAlignContent(); h.spacing = 12;
+  for (const [list, label] of [[evs, 'events'], [tks, tks.length - 5 === 1 ? 'task' : 'tasks']]) {
+    const c = h.addStack(); c.layoutVertically(); c.size = new Size(cw, 0);
+    rows(c, list, list.length > 5 ? 4 : 5, true, label);
+  }
 }
 function build(D, now, fam) {
   CLOCK = (D.settings && D.settings.clock) === 12 ? 12 : 24;
@@ -247,9 +275,10 @@ function build(D, now, fam) {
   w.setPadding(small ? 12 : 14, small ? 12 : 15, small ? 12 : 14, small ? 12 : 15);
   header(w, now, pr, small); w.addSpacer(small ? 6 : 8);
   if (fam === 'large') {
-    section(w, 'Today', today, 8, false); w.addSpacer(10);
+    section(w, 'Today', today, 9, false); w.addSpacer(10);
     section(w, 'Tomorrow', itemsOn(D, key(addDays(now, 1)), now), 5, false);
-  } else section(w, '', today, small ? 4 : 5, small);
+  } else if (fam === 'medium') columns(w, today);
+  else section(w, '', today, 4, small);
   w.addSpacer();
   // refresh when the next item starts or ends, otherwise in 15 minutes
   const nowM = now.getHours() * 60 + now.getMinutes(), next = today.flatMap(x => x.kind === 'event' ? [x.s, x.f] : []).filter(m => m > nowM).sort((a, b) => a - b)[0];
