@@ -252,6 +252,11 @@ main{touch-action:pan-y}
 .wx-d{font-size:12px;color:var(--muted);margin-left:8px;white-space:nowrap;font-weight:600}
 .sh-h h2{display:flex;align-items:baseline;flex-wrap:wrap;row-gap:2px}
 .rz{position:absolute;left:0;right:0;height:11px;z-index:2;cursor:ns-resize;touch-action:none}
+/* on touch screens the edges stay inert (page scroll/swipe works over them) until the event is picked */
+@media (pointer:coarse){.eb:not(.sel) .rz{touch-action:auto;cursor:auto}
+  .eb.sel{z-index:6;box-shadow:0 0 0 2px var(--c),0 6px 16px rgb(0 0 0 / .4)}
+  .eb.sel .rz{height:22px}.eb.sel .rz-t{top:-11px}.eb.sel .rz-b,.eb.sel .rz-b.out{bottom:-11px;height:22px}
+  .eb.sel .rz::after{content:"";position:absolute;left:50%;top:50%;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;background:var(--surface);border:2px solid var(--c);box-sizing:border-box}}
 .rz-t{top:-4px}.rz-b{bottom:-5px;height:12px}
 .rz-b.out{bottom:-13px;height:14px}
 .eb.ghost .rz{display:none}

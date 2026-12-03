@@ -1,4 +1,4 @@
-const VERSION='1.5.3';
+const VERSION='1.5.4';
 import { loadState, saveState, clearState, askPersistent } from './store.js';
 import * as FB from './firebase.js';
 import { syncNow, ensureBase } from './sync.js';
@@ -1290,6 +1290,7 @@ function dragEnd(){
     toast(`${late?'Heads up: now after the due date · ':''}Do on ${fmt(parse(k),{weekday:'short',month:'short',day:'numeric'})}, ${timeLabel(tm)}`,()=>{D.tasks=JSON.parse(snap);changed();render()});
     return;
   }
+  if(S===S0){segs.forEach(b=>b.classList.add('sel'));return}
   const r=toParts(S,S+dur);applyTime(e,occ,r.k,r.st,r.fi,'Moved',r.sd);
 }
 let rs=null;
@@ -1314,8 +1315,11 @@ function rsEnd(){
 }
 let dragP=null;
 document.addEventListener('touchstart',ev=>{
+  // touch: an event's top/bottom edges only resize after it has been picked (hold it, then let go),
+  // so swiping between days or scrolling can't stretch an event by accident
+  document.querySelectorAll('.eb.sel').forEach(b=>{if(!(ev.target.closest&&ev.target.closest('.eb.sel')))b.classList.remove('sel')});
   const el=ev.target.closest&&ev.target.closest('.eb');if(!el||ev.touches.length!==1)return;
-  const t=ev.touches[0],hz=ev.target.closest('.rz');if(hz){rsStart(hz,t.clientY);return}
+  const t=ev.touches[0],hz=ev.target.closest('.rz');if(hz&&el.classList.contains('sel')){rsStart(hz,t.clientY);return}
   dragP={x:t.clientX,y:t.clientY};clearTimeout(dragT);
   dragT=setTimeout(()=>{if(dragP)dragStart(el,dragP.x,dragP.y)},420);
 },{passive:true});
