@@ -1,4 +1,4 @@
-const VERSION='1.5.4';
+const VERSION='1.5.5';
 import { loadState, saveState, clearState, askPersistent } from './store.js';
 import * as FB from './firebase.js';
 import { syncNow, ensureBase } from './sync.js';
@@ -670,6 +670,7 @@ function viewSettings(){
       <button class="sr" data-act="locSheet"><span class="sr-m"><b>Weather location</b><small>${esc(loc().name)}, ${esc(loc().region)}</small></span><span class="chev">${IC.chev}</span></button>
       <div class="sr"><span class="sr-m"><b>Hijri date adjustment</b><small>Shift Islamic dates if the official announcement (sidang isbat) differs from the calculation.</small></span>${segP('hijriAdj',[[-1,'−1'],[0,'0'],[1,'+1']])}</div>
       <div class="sr"><span class="sr-m"><b>Theme</b></span>${segP('theme',[['system','Auto'],['light','Light'],['dark','Dark']])}</div>
+      <a class="sr" href="widget/" target="_blank" rel="noopener" style="color:inherit;text-decoration:none"><span class="sr-m"><b>iPhone widget</b><small>Home-screen and lock-screen widget with the free Scriptable app</small></span><span class="chev">${IC.chev}</span></a>
     </div></section>
     <section><p class="sect-h">Data</p><div class="card">
       <button class="sr" data-act="backup"><span class="sr-m"><b>Backup (JSON)</b><small>${D.sync.backup?`Last backup ${ago(D.sync.backup)}`:'Never backed up'}</small></span><span class="chev">${IC.chev}</span></button>

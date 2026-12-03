@@ -1,0 +1,299 @@
+// Calendar widget for iPhone (Scriptable)
+// Shows today's events, tasks and the next prayer time from your Calendar account.
+// Setup: run this script once inside the Scriptable app to sign in, then add a Scriptable
+// widget to your home screen or lock screen and choose this script.
+// Your password is never stored: only a sign-in token, in the iPhone Keychain.
+const SCRIPT_VERSION = '0.1';
+
+// ---------- settings ----------
+const FB = { apiKey: 'AIzaSyAFo5kZliwvCUfIyB_G9wpC7Wi1MJRtLxw', project: 'daybook-dbf33' };
+const APP_URL = 'https://falapps001.github.io/calendar/';
+const KC = 'falapps-calendar-widget-auth';
+const CACHE = 'falapps-calendar-widget-cache.json';
+const MARGIN = 10 * 60 * 1000; // re-read 10 minutes of overlap, like the app
+
+// ---------- dates (same helpers as the app) ----------
+const pad = n => String(n).padStart(2, '0');
+const key = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parse = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d) };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x };
+const dayNum = k => { const [y, m, d] = k.split('-').map(Number); return Date.UTC(y, m - 1, d) / 864e5 };
+const toMin = t => { if (!t) return 0; const [h, m] = t.split(':').map(Number); return h * 60 + m };
+
+// ---------- repeat rules (copied from the app so occurrences match exactly) ----------
+const ruleDays = e => e.days && e.days.length ? e.days : [parse(e.date).getDay()];
+function matchRule(e, k) {
+  const d = parse(k), b = parse(e.date);
+  switch (e.repeat) {
+    case 'daily': { const iv = Math.max(1, e.interval || 1); return iv === 1 || (dayNum(k) - dayNum(e.date)) % iv === 0 }
+    case 'weekdays': { const w = d.getDay(); return w > 0 && w < 6 }
+    case 'weekly': return d.getDay() === b.getDay();
+    case 'monthly': {
+      const iv = Math.max(1, e.interval || 1), md = (d.getFullYear() - b.getFullYear()) * 12 + d.getMonth() - b.getMonth();
+      if (md % iv) return false;
+      const mo = e.mode || 'date';
+      if (mo === 'date') return d.getDate() === b.getDate();
+      if (d.getDay() !== b.getDay()) return false;
+      if (mo === 'nth') return Math.ceil(d.getDate() / 7) === Math.ceil(b.getDate() / 7);
+      return d.getDate() + 7 > new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    }
+    case 'yearly': return d.getDate() === b.getDate() && d.getMonth() === b.getMonth() && (d.getFullYear() - b.getFullYear()) % Math.max(1, e.interval || 1) === 0;
+    case 'custom': {
+      if (!ruleDays(e).includes(d.getDay())) return false;
+      const iv = Math.max(1, e.interval || 1); if (iv === 1) return true;
+      const mon = x => dayNum(x) - ((parse(x).getDay() + 6) % 7);
+      return Math.round((mon(k) - mon(e.date)) / 7) % iv === 0;
+    }
+  }
+  return false;
+}
+function lastOcc(e) {
+  let n = 0, d = parse(e.date), last = e.date;
+  for (let i = 0; i < 20000 && n < e.count; i++) { const k = key(d); if (matchRule(e, k)) { n++; last = k } d = addDays(d, 1) }
+  return last;
+}
+function occurs(e, k) {
+  if (!e.date || k < e.date) return false;
+  if (e.ex && e.ex.includes(k)) return false;
+  const r = e.repeat || 'none';
+  if (r === 'none') return k === e.date;
+  if (e.endType === 'date' && e.until && k > e.until) return false;
+  if (e.endType === 'count' && e.count > 0 && k > lastOcc(e)) return false;
+  return matchRule(e, k);
+}
+const adSpan = e => (e.allDay && e.end && e.end > e.date) ? dayNum(e.end) - dayNum(e.date) : 0;
+const spanOf = e => { if (e.allDay) return 0; if (e.endDate && e.endDate > e.date) return dayNum(e.endDate) - dayNum(e.date); return (e.start && e.finish && toMin(e.finish) < toMin(e.start)) ? 1 : 0 };
+const when = t => t.plan || t.due || '';
+const tRep = t => !!(t && t.repeat && t.repeat !== 'none' && when(t) && !t.done);
+const tRule = t => ({ ...t, date: t.r0 || when(t) });
+const taskTime = t => t.allDay === false ? ((t.plan ? t.planT : t.dueT) || '') : '';
+
+// ---------- prayer times (copied from the app's prayer.js) ----------
+const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+const fixA = (a, b) => { a = a - b * Math.floor(a / b); return a < 0 ? a + b : a };
+const sin = d => Math.sin(rad(d)), cos = d => Math.cos(rad(d)), tan = d => Math.tan(rad(d));
+const asin = x => deg(Math.asin(x)), acos = x => deg(Math.acos(Math.max(-1, Math.min(1, x))));
+const atan2 = (y, x) => deg(Math.atan2(y, x)), acot = x => deg(Math.atan(1 / x));
+function julian(y, m, d) { if (m <= 2) { y -= 1; m += 12 } const A = Math.floor(y / 100), B = 2 - A + Math.floor(A / 4); return Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + d + B - 1524.5 }
+function sunPos(jd) {
+  const D = jd - 2451545.0, g = fixA(357.529 + 0.98560028 * D, 360), q = fixA(280.459 + 0.98564736 * D, 360);
+  const L = fixA(q + 1.915 * sin(g) + 0.020 * sin(2 * g), 360), e = 23.439 - 0.00000036 * D;
+  const RA = atan2(cos(e) * sin(L), cos(L)) / 15;
+  return { decl: asin(sin(e) * sin(L)), eqt: q / 15 - fixA(RA, 24) };
+}
+const METHODS = { kemenag: { fajr: 20, isha: 18, ihtiyat: 2, ceil: true }, mwl: { fajr: 18, isha: 17, ihtiyat: 0, ceil: false } };
+function methodFor(loc) {
+  const r = (loc && loc.region || '').toLowerCase();
+  if (r.includes('indonesia')) return 'kemenag';
+  if (r) return 'mwl';
+  return loc && loc.lat > -11.5 && loc.lat < 6.5 && loc.lon > 94.5 && loc.lon < 141.5 ? 'kemenag' : 'mwl';
+}
+function prayerTimes(k, loc) {
+  const M = METHODS[methodFor(loc)], lat = loc.lat, lon = loc.lon;
+  const [y, mo, d] = k.split('-').map(Number), jd0 = julian(y, mo, d) - lon / (15 * 24);
+  const at = t => sunPos(jd0 + t / 24), mid = t => fixA(12 - at(t).eqt, 24);
+  const angleT = (a, t, ccw) => { const { decl } = at(t); const T = acos((-sin(a) - sin(decl) * sin(lat)) / (cos(decl) * cos(lat))) / 15; return mid(t) + (ccw ? -T : T) };
+  const asrT = (f, t) => { const { decl } = at(t); return angleT(-acot(f + tan(Math.abs(lat - decl))), t, false) };
+  let t = { fajr: 5, dhuhr: 12, asr: 13, maghrib: 18, isha: 18 };
+  for (let i = 0; i < 2; i++) t = { fajr: angleT(M.fajr, t.fajr, true), dhuhr: mid(t.dhuhr), asr: asrT(1, t.asr), maghrib: angleT(0.833, t.maghrib, false), isha: angleT(M.isha, t.isha, false) };
+  const base = new Date(y, mo - 1, d).getTime(), utc0 = Date.UTC(y, mo - 1, d);
+  const toM = h => { let ms = utc0 + (h - lon / 15) * 3600000 + M.ihtiyat * 60000; ms = M.ceil ? Math.ceil(ms / 60000) * 60000 : Math.round(ms / 60000) * 60000; return Math.round((ms - base) / 60000) };
+  return [['Subuh', t.fajr], ['Dhuhur', t.dhuhr], ['Ashar', t.asr], ['Maghrib', t.maghrib], ['Isya', t.isha]]
+    .map(([name, h]) => ({ name, min: toM(h) })).filter(p => Number.isFinite(p.min));
+}
+
+// ---------- sign-in (Firebase Auth REST) ----------
+async function postJSON(url, body, headers = {}) {
+  const r = new Request(url); r.method = 'POST'; r.headers = { 'Content-Type': 'application/json', ...headers }; r.body = JSON.stringify(body);
+  const j = await r.loadJSON();
+  const err = j && (j.error || (Array.isArray(j) && j[0] && j[0].error));
+  if (err) throw new Error(err.message || 'Request failed');
+  return j;
+}
+const authMsg = m => ({ INVALID_LOGIN_CREDENTIALS: 'Wrong email or password.', INVALID_PASSWORD: 'Wrong email or password.', EMAIL_NOT_FOUND: 'Wrong email or password.', INVALID_EMAIL: 'That email address looks wrong.', USER_DISABLED: 'This account is disabled.', TOKEN_EXPIRED: 'Please sign in again.', INVALID_REFRESH_TOKEN: 'Please sign in again.' })[String(m).split(' ')[0]] || String(m);
+const readAuth = () => { try { return Keychain.contains(KC) ? JSON.parse(Keychain.get(KC)) : null } catch (e) { return null } };
+const saveAuth = a => Keychain.set(KC, JSON.stringify(a));
+async function signIn(email, password) {
+  const j = await postJSON(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FB.apiKey}`, { email, password, returnSecureToken: true });
+  const a = { uid: j.localId, email: j.email, refresh: j.refreshToken, id: j.idToken, exp: Date.now() + (+j.expiresIn - 60) * 1000 };
+  saveAuth(a); return a;
+}
+async function idToken(a) {
+  if (a.id && a.exp > Date.now()) return a.id;
+  const r = new Request(`https://securetoken.googleapis.com/v1/token?key=${FB.apiKey}`);
+  r.method = 'POST'; r.headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
+  r.body = `grant_type=refresh_token&refresh_token=${encodeURIComponent(a.refresh)}`;
+  const j = await r.loadJSON();
+  if (j && j.error) throw new Error(authMsg(j.error.message || 'Please sign in again.'));
+  a.id = j.id_token; a.refresh = j.refresh_token || a.refresh; a.exp = Date.now() + (+j.expires_in - 60) * 1000; saveAuth(a);
+  return a.id;
+}
+
+// ---------- data (Firestore REST, incremental like the app) ----------
+const fm = FileManager.local(), cachePath = fm.joinPath(fm.documentsDirectory(), CACHE);
+function readCache(uid) { try { const c = JSON.parse(fm.readString(cachePath)); if (c.uid === uid) return c } catch (e) { } return { uid, last: 0, docs: {} } }
+async function pull(a) {
+  const c = readCache(a.uid), tok = await idToken(a), started = Date.now();
+  const q = { structuredQuery: { from: [{ collectionId: 'calendar' }] } };
+  if (c.last) q.structuredQuery.where = { fieldFilter: { field: { fieldPath: 'u' }, op: 'GREATER_THAN_OR_EQUAL', value: { timestampValue: new Date(c.last - MARGIN).toISOString() } } };
+  const res = await postJSON(`https://firestore.googleapis.com/v1/projects/${FB.project}/databases/(default)/documents/users/${a.uid}:runQuery`, q, { Authorization: 'Bearer ' + tok });
+  for (const row of res || []) {
+    const d = row.document; if (!d) continue;
+    const id = decodeURIComponent(d.name.split('/').pop()), f = d.fields || {};
+    if (f.del && f.del.booleanValue) delete c.docs[id]; else if (f.j && f.j.stringValue) c.docs[id] = f.j.stringValue;
+  }
+  c.last = started; fm.writeString(cachePath, JSON.stringify(c));
+  return c;
+}
+function toData(c) {
+  const D = { events: [], tasks: [], cats: [], settings: {} };
+  for (const id in c.docs) {
+    const i = id.indexOf(':'), t = id.slice(0, i);
+    try { const r = JSON.parse(c.docs[id]); if (id === 'settings:main') D.settings = r; else if (D[t]) D[t].push(r) } catch (e) { }
+  }
+  return D;
+}
+
+// ---------- what to show ----------
+function itemsOn(D, k, now) {
+  const cats = new Map(D.cats.map(c => [c.id, c])), hidden = id => { const c = cats.get(id); return !!(c && c.archived) };
+  const colorOf = x => /^#[0-9a-f]{6}$/i.test(x.color || '') ? x.color : ((cats.get(x.cat) || D.cats[0] || {}).color || '#8b94a7');
+  const isToday = k === key(now), nowM = now.getHours() * 60 + now.getMinutes(), out = [];
+  for (const e of D.events) {
+    if (hidden(e.cat)) continue;
+    const N = e.allDay ? adSpan(e) : spanOf(e);
+    for (let j = 0; j <= N; j++) {
+      if (!occurs(e, key(addDays(parse(k), -j)))) continue;
+      if (e.allDay) { out.push({ kind: 'allday', title: e.title, color: colorOf(e), sort: -1 }); break }
+      const s = j ? 0 : toMin(e.start), f = j === N ? toMin(e.finish) : 1440;
+      if (isToday && f <= nowM && !(s === f)) break; // already over
+      out.push({ kind: 'event', title: e.title, color: colorOf(e), s, f, cont: j > 0, now: isToday && s <= nowM && nowM < f, sort: s });
+      break;
+    }
+  }
+  const td = key(now);
+  for (const t of D.tasks) {
+    if (t.done || hidden(t.cat)) continue;
+    const w = when(t);
+    let show = w === k || (isToday && w && w < td);
+    if (!show && tRep(t) && k > w && occurs(tRule(t), k)) show = true;
+    if (!show) continue;
+    const tm = taskTime(t);
+    out.push({ kind: 'task', title: t.title, color: colorOf(t), s: tm ? toMin(tm) : null, late: isToday && w < td, sort: tm ? toMin(tm) : 1500 });
+  }
+  return out.sort((a, b) => a.sort - b.sort || a.title.localeCompare(b.title));
+}
+function nextPrayer(D, now) {
+  const s = D.settings || {}; if (!(s.hol && s.hol.pr) || !s.loc || s.loc.lat == null) return null;
+  const nowM = now.getHours() * 60 + now.getMinutes();
+  const p = prayerTimes(key(now), s.loc).find(x => x.min > nowM);
+  if (p) return p;
+  const t = prayerTimes(key(addDays(now, 1)), s.loc)[0]; return t ? { ...t, tomorrow: true } : null;
+}
+
+// ---------- drawing ----------
+const C = {
+  bg: Color.dynamic(new Color('#f4f5f8'), new Color('#121316')),
+  fg: Color.dynamic(new Color('#171a21'), new Color('#eceef2')),
+  muted: Color.dynamic(new Color('#6b7280'), new Color('#8b919c')),
+  accent: Color.dynamic(new Color('#3b6fe0'), new Color('#7aa2ff')),
+  danger: Color.dynamic(new Color('#d43f4c'), new Color('#ff7b86')),
+  pr: Color.dynamic(new Color('#00897b'), new Color('#4db6ac'))
+};
+let CLOCK = 24;
+const tl = m => { m = ((m % 1440) + 1440) % 1440; const h = Math.floor(m / 60), mi = pad(m % 60); if (CLOCK === 12) return `${h % 12 || 12}:${mi}${h < 12 ? 'a' : 'p'}`; return `${pad(h)}:${mi}` };
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function row(w, it, small) {
+  const r = w.addStack(); r.layoutHorizontally(); r.centerAlignContent(); r.spacing = 5;
+  const bar = r.addStack(); bar.size = new Size(3, small ? 13 : 15); bar.cornerRadius = 1.5; bar.backgroundColor = new Color(it.color);
+  if (it.kind === 'task') { const box = r.addText(it.late ? '!' : '○'); box.font = Font.boldSystemFont(small ? 10 : 11); box.textColor = it.late ? C.danger : C.muted }
+  const t = r.addText(it.title || '(no title)'); t.font = it.now ? Font.semiboldSystemFont(small ? 12 : 13) : Font.systemFont(small ? 12 : 13); t.textColor = C.fg; t.lineLimit = 1;
+  r.addSpacer();
+  let tm = '';
+  if (it.kind === 'event') tm = it.now ? 'now' : it.cont ? `→${tl(it.f)}` : tl(it.s);
+  else if (it.kind === 'task' && it.s != null) tm = tl(it.s);
+  else if (it.kind === 'allday') tm = 'all day';
+  if (tm) { const x = r.addText(tm); x.font = Font.mediumMonospacedSystemFont(small ? 10 : 11); x.textColor = it.now ? C.accent : C.muted }
+}
+function header(w, now, pr, small) {
+  const h = w.addStack(); h.layoutHorizontally(); h.bottomAlignContent();
+  const d = h.addText(`${DOW[now.getDay()]} ${now.getDate()}`); d.font = Font.boldSystemFont(small ? 15 : 17); d.textColor = C.fg;
+  if (!small) { h.addSpacer(5); const m = h.addText(MON[now.getMonth()]); m.font = Font.mediumSystemFont(13); m.textColor = C.danger }
+  h.addSpacer();
+  if (pr && !small) { const p = h.addText(`🕌 ${pr.name} ${tl(pr.min)}`); p.font = Font.mediumSystemFont(11); p.textColor = C.pr }
+  if (pr && small) { w.addSpacer(1); const p = w.addText(`${pr.name} ${tl(pr.min)}`); p.font = Font.mediumSystemFont(10); p.textColor = C.pr }
+}
+function section(w, label, items, max, small) {
+  if (label) { const l = w.addText(label.toUpperCase()); l.font = Font.semiboldSystemFont(9); l.textColor = C.muted; w.addSpacer(2) }
+  if (!items.length) { const e = w.addText('Nothing planned'); e.font = Font.systemFont(small ? 11 : 12); e.textColor = C.muted; return }
+  items.slice(0, max).forEach((it, i) => { if (i) w.addSpacer(small ? 3 : 4); row(w, it, small) });
+  if (items.length > max) { w.addSpacer(2); const m = w.addText(`+${items.length - max} more`); m.font = Font.systemFont(10); m.textColor = C.muted }
+}
+function build(D, now, fam) {
+  CLOCK = (D.settings && D.settings.clock) === 12 ? 12 : 24;
+  const w = new ListWidget(); w.url = APP_URL;
+  const today = itemsOn(D, key(now), now), pr = nextPrayer(D, now);
+  if (fam === 'accessoryRectangular' || fam === 'accessoryInline') {
+    const it = today[0];
+    if (fam === 'accessoryInline') { w.addText(it ? `${it.kind === 'event' && !it.now && it.s != null ? tl(it.s) + ' ' : ''}${it.title}` : 'Nothing planned'); return w }
+    const h = w.addText(`${DOW[now.getDay()]} ${now.getDate()}${pr ? ` · ${pr.name} ${tl(pr.min)}` : ''}`); h.font = Font.semiboldSystemFont(12);
+    today.slice(0, 2).forEach(x => { const t = w.addText(`${x.kind === 'event' && x.s != null ? (x.now ? 'now' : tl(x.s)) + ' ' : x.kind === 'task' ? '○ ' : ''}${x.title}`); t.font = Font.systemFont(12); t.lineLimit = 1 });
+    if (!today.length) w.addText('Nothing planned').font = Font.systemFont(12);
+    return w;
+  }
+  w.backgroundColor = C.bg;
+  const small = fam === 'small';
+  w.setPadding(small ? 12 : 14, small ? 12 : 15, small ? 12 : 14, small ? 12 : 15);
+  header(w, now, pr, small); w.addSpacer(small ? 6 : 8);
+  if (fam === 'large') {
+    section(w, 'Today', today, 8, false); w.addSpacer(10);
+    section(w, 'Tomorrow', itemsOn(D, key(addDays(now, 1)), now), 5, false);
+  } else section(w, '', today, small ? 4 : 5, small);
+  w.addSpacer();
+  // refresh when the next item starts or ends, otherwise in 15 minutes
+  const nowM = now.getHours() * 60 + now.getMinutes(), next = today.flatMap(x => x.kind === 'event' ? [x.s, x.f] : []).filter(m => m > nowM).sort((a, b) => a - b)[0];
+  const at = new Date(now); at.setHours(0, next != null ? next : nowM + 15, 0, 0);
+  w.refreshAfterDate = new Date(Math.min(at.getTime(), now.getTime() + 15 * 60000));
+  return w;
+}
+function message(text, fam) {
+  const w = new ListWidget(); w.backgroundColor = C.bg; w.url = APP_URL;
+  const t = w.addText('Calendar'); t.font = Font.boldSystemFont(14); t.textColor = C.fg; w.addSpacer(4);
+  const m = w.addText(text); m.font = Font.systemFont(12); m.textColor = C.muted;
+  return w;
+}
+
+// ---------- run ----------
+async function askSignIn() {
+  const al = new Alert(); al.title = 'Sign in to Calendar'; al.message = 'Use the same email and password as the Calendar app. Your password is not stored.';
+  al.addTextField('Email').setEmailAddressKeyboard(); al.addSecureTextField('Password'); al.addAction('Sign in'); al.addCancelAction('Cancel');
+  if (await al.presentAlert() === -1) return null;
+  return signIn(al.textFieldValue(0).trim(), al.textFieldValue(1));
+}
+async function main() {
+  const fam = config.widgetFamily || 'medium';
+  let a = readAuth();
+  if (config.runsInApp) {
+    if (a) {
+      const al = new Alert(); al.title = 'Calendar widget'; al.message = `Signed in as ${a.email}.`;
+      ['Preview small', 'Preview medium', 'Preview large', 'Sign out'].forEach(x => al.addAction(x)); al.addCancelAction('Close');
+      const i = await al.presentSheet();
+      if (i === 3) { Keychain.remove(KC); try { fm.remove(cachePath) } catch (e) { } a = null; }
+      else if (i >= 0) { const D = toData(await pull(a)), w = build(D, new Date(), ['small', 'medium', 'large'][i]); await w[['presentSmall', 'presentMedium', 'presentLarge'][i]](); Script.complete(); return }
+      else { Script.complete(); return }
+    }
+    try { a = await askSignIn() } catch (e) { const x = new Alert(); x.title = 'Could not sign in'; x.message = authMsg(e.message); x.addAction('OK'); await x.present(); Script.complete(); return }
+    if (a) { const D = toData(await pull(a)); await build(D, new Date(), 'medium').presentMedium() }
+    Script.complete(); return;
+  }
+  let w;
+  if (!a) w = message('Open Scriptable and run this script once to sign in.', fam);
+  else {
+    let c;
+    try { c = await pull(a) } catch (e) { c = readCache(a.uid); if (!Object.keys(c.docs).length) { w = message(authMsg(e.message), fam) } }
+    if (!w) w = build(toData(c), new Date(), fam);
+  }
+  Script.setWidget(w); Script.complete();
+}
+await main();
