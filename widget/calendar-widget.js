@@ -3,7 +3,7 @@
 // Setup: run this script once inside the Scriptable app to sign in, then add a Scriptable
 // widget to your home screen or lock screen and choose this script.
 // Your password is never stored: only a sign-in token, in the iPhone Keychain.
-const SCRIPT_VERSION = '0.2';
+const SCRIPT_VERSION = '0.3';
 
 // ---------- settings ----------
 const FB = { apiKey: 'AIzaSyAFo5kZliwvCUfIyB_G9wpC7Wi1MJRtLxw', project: 'daybook-dbf33' };
@@ -154,6 +154,30 @@ function toData(c) {
   return D;
 }
 
+// ---------- weather (Open-Meteo, free, same source as the app) ----------
+const WX = 'falapps-calendar-widget-weather.json', wxPath = fm.joinPath(fm.documentsDirectory(), WX);
+const DEF_LOC = { name: 'Toyota', region: 'Aichi, Japan', lat: 35.0824, lon: 137.1563 };
+function wmo(c) {
+  if (c === 0) return '☀️'; if (c === 1 || c === 2) return '⛅'; if (c === 3) return '☁️'; if (c === 45 || c === 48) return '🌫️';
+  if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) return '☔'; if ((c >= 71 && c <= 77) || c === 85 || c === 86) return '❄️'; if (c >= 95) return '⛈️';
+  return '☁️';
+}
+async function weather(D) {
+  const s = D.settings || {}; if (s.weather === false) return null;
+  const loc = s.loc && s.loc.lat != null ? s.loc : DEF_LOC;
+  let c = null; try { c = JSON.parse(fm.readString(wxPath)) } catch (e) { }
+  const same = c && c.lat === loc.lat && c.lon === loc.lon;
+  if (same && Date.now() - c.at < 60 * 60000) return c.days; // refresh at most once an hour
+  try {
+    const r = new Request(`https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=3`);
+    const j = await r.loadJSON(), d = j.daily || {}, days = {};
+    (d.time || []).forEach((k, i) => { if (d.temperature_2m_max[i] != null) days[k] = { c: d.weather_code[i], mx: Math.round(d.temperature_2m_max[i]), mn: Math.round(d.temperature_2m_min[i]), p: d.precipitation_probability_max ? d.precipitation_probability_max[i] : null } });
+    fm.writeString(wxPath, JSON.stringify({ lat: loc.lat, lon: loc.lon, at: Date.now(), days }));
+    return days;
+  } catch (e) { return same ? c.days : null } // offline: keep the last forecast
+}
+async function prep(c) { const D = toData(c); D.wx = await weather(D); return D }
+
 // ---------- what to show ----------
 function itemsOn(D, k, now) {
   const cats = new Map(D.cats.map(c => [c.id, c])), hidden = id => { const c = cats.get(id); return !!(c && c.archived) };
@@ -198,7 +222,10 @@ const C = {
   muted: Color.dynamic(new Color('#6b7280'), new Color('#8b919c')),
   accent: Color.dynamic(new Color('#3b6fe0'), new Color('#7aa2ff')),
   danger: Color.dynamic(new Color('#d43f4c'), new Color('#ff7b86')),
-  pr: Color.dynamic(new Color('#00897b'), new Color('#4db6ac'))
+  pr: Color.dynamic(new Color('#00897b'), new Color('#4db6ac')),
+  hi: Color.dynamic(new Color('#b8650f'), new Color('#f0a650')),
+  lo: Color.dynamic(new Color('#3b6fe0'), new Color('#7aa2ff')),
+  rain: Color.dynamic(new Color('#2a87c9'), new Color('#6cc0f5'))
 };
 let CLOCK = 24;
 const tl = m => { m = ((m % 1440) + 1440) % 1440; const h = Math.floor(m / 60), mi = pad(m % 60); if (CLOCK === 12) return `${h % 12 || 12}:${mi}${h < 12 ? 'a' : 'p'}`; return `${pad(h)}:${mi}` };
@@ -216,13 +243,23 @@ function row(w, it, small) {
   else if (it.kind === 'allday') tm = 'all day';
   if (tm) { const x = r.addText(tm); x.font = Font.mediumMonospacedSystemFont(small ? 10 : 11); x.textColor = it.now ? C.accent : C.muted }
 }
-function header(w, now, pr, small) {
-  const h = w.addStack(); h.layoutHorizontally(); h.bottomAlignContent();
+// weather bit: icon, high, low, chance of rain
+function wxBits(st, x, size) {
+  st.spacing = 3;
+  const add = (t, c, f) => { const e = st.addText(t); e.font = f || Font.mediumSystemFont(size); e.textColor = c; e.lineLimit = 1 };
+  add(wmo(x.c), C.fg, Font.systemFont(size + 1));
+  add(`${x.mx}°`, C.hi, Font.semiboldSystemFont(size)); add(`${x.mn}°`, C.lo);
+  if (x.p != null) add(`💧${x.p}%`, C.muted, Font.systemFont(size));
+}
+function header(w, now, pr, small, wx) {
+  const h = w.addStack(); h.layoutHorizontally(); h.centerAlignContent();
   const d = h.addText(`${DOW[now.getDay()]} ${now.getDate()}`); d.font = Font.boldSystemFont(small ? 15 : 17); d.textColor = C.fg;
   if (!small) { h.addSpacer(5); const m = h.addText(MON[now.getMonth()]); m.font = Font.mediumSystemFont(13); m.textColor = C.danger }
+  if (wx && !small) { h.addSpacer(10); const s = h.addStack(); s.centerAlignContent(); wxBits(s, wx, 11) }
   h.addSpacer();
-  if (pr && !small) { const p = h.addText(`🕌 ${pr.name} ${tl(pr.min)}`); p.font = Font.mediumSystemFont(11); p.textColor = C.pr }
-  if (pr && small) { w.addSpacer(1); const p = w.addText(`${pr.name} ${tl(pr.min)}`); p.font = Font.mediumSystemFont(10); p.textColor = C.pr }
+  if (pr && !small) { const p = h.addText(`🕌 ${pr.name} ${tl(pr.min)}`); p.font = Font.mediumSystemFont(11); p.textColor = C.pr; p.lineLimit = 1 }
+  if (small && wx) { const s = h.addStack(); s.centerAlignContent(); wxBits(s, wx, 10) }
+  if (small && pr) { w.addSpacer(1); const p = w.addText(`🕌 ${pr.name} ${tl(pr.min)}`); p.font = Font.mediumSystemFont(10); p.textColor = C.pr; p.lineLimit = 1 }
 }
 function more(w, n, label, small) {
   if (n <= 0) return; w.addSpacer(2);
@@ -237,8 +274,13 @@ function share(nE, nT, max) {
   let t = Math.min(nT, Math.max(Math.floor(max / 2), max - nE)), e = Math.min(nE, max - t);
   t = Math.min(nT, max - e); return [e, t];
 }
-function section(w, label, items, max, small) {
-  if (label) { const l = w.addText(label.toUpperCase()); l.font = Font.semiboldSystemFont(9); l.textColor = C.muted; w.addSpacer(2) }
+function section(w, label, items, max, small, wx) {
+  if (label) {
+    const r = w.addStack(); r.layoutHorizontally(); r.centerAlignContent();
+    const l = r.addText(label.toUpperCase()); l.font = Font.semiboldSystemFont(9); l.textColor = C.muted;
+    if (wx) { r.addSpacer(6); const s = r.addStack(); s.centerAlignContent(); wxBits(s, wx, 9) }
+    w.addSpacer(2);
+  }
   if (!items.length) { const e = w.addText('Nothing planned'); e.font = Font.systemFont(small ? 11 : 12); e.textColor = C.muted; return }
   const evs = items.filter(x => x.kind !== 'task'), tks = items.filter(x => x.kind === 'task');
   if (!evs.length || !tks.length) { rows(w, items, max, small, ''); return }
@@ -265,7 +307,8 @@ function build(D, now, fam) {
   if (fam === 'accessoryRectangular' || fam === 'accessoryInline') {
     const it = today[0];
     if (fam === 'accessoryInline') { w.addText(it ? `${it.kind === 'event' && !it.now && it.s != null ? tl(it.s) + ' ' : ''}${it.title}` : 'Nothing planned'); return w }
-    const h = w.addText(`${DOW[now.getDay()]} ${now.getDate()}${pr ? ` · ${pr.name} ${tl(pr.min)}` : ''}`); h.font = Font.semiboldSystemFont(12);
+    const lw = D.wx && D.wx[key(now)];
+    const h = w.addText(`${DOW[now.getDay()]} ${now.getDate()}${lw ? ` ${wmo(lw.c)}${lw.mx}°/${lw.mn}°` : ''}${pr ? ` · ${pr.name} ${tl(pr.min)}` : ''}`); h.font = Font.semiboldSystemFont(12);
     today.slice(0, 2).forEach(x => { const t = w.addText(`${x.kind === 'event' && x.s != null ? (x.now ? 'now' : tl(x.s)) + ' ' : x.kind === 'task' ? '○ ' : ''}${x.title}`); t.font = Font.systemFont(12); t.lineLimit = 1 });
     if (!today.length) w.addText('Nothing planned').font = Font.systemFont(12);
     return w;
@@ -273,10 +316,11 @@ function build(D, now, fam) {
   w.backgroundColor = C.bg;
   const small = fam === 'small';
   w.setPadding(small ? 12 : 14, small ? 12 : 15, small ? 12 : 14, small ? 12 : 15);
-  header(w, now, pr, small); w.addSpacer(small ? 6 : 8);
+  const wx = D.wx && D.wx[key(now)];
+  header(w, now, pr, small, wx); w.addSpacer(small ? 6 : 8);
   if (fam === 'large') {
     section(w, 'Today', today, 9, false); w.addSpacer(10);
-    section(w, 'Tomorrow', itemsOn(D, key(addDays(now, 1)), now), 5, false);
+    section(w, 'Tomorrow', itemsOn(D, key(addDays(now, 1)), now), 5, false, D.wx && D.wx[key(addDays(now, 1))]);
   } else if (fam === 'medium') columns(w, today);
   else section(w, '', today, 4, small);
   w.addSpacer();
@@ -309,11 +353,11 @@ async function main() {
       ['Preview small', 'Preview medium', 'Preview large', 'Sign out'].forEach(x => al.addAction(x)); al.addCancelAction('Close');
       const i = await al.presentSheet();
       if (i === 3) { Keychain.remove(KC); try { fm.remove(cachePath) } catch (e) { } a = null; }
-      else if (i >= 0) { const D = toData(await pull(a)), w = build(D, new Date(), ['small', 'medium', 'large'][i]); await w[['presentSmall', 'presentMedium', 'presentLarge'][i]](); Script.complete(); return }
+      else if (i >= 0) { const D = await prep(await pull(a)), w = build(D, new Date(), ['small', 'medium', 'large'][i]); await w[['presentSmall', 'presentMedium', 'presentLarge'][i]](); Script.complete(); return }
       else { Script.complete(); return }
     }
     try { a = await askSignIn() } catch (e) { const x = new Alert(); x.title = 'Could not sign in'; x.message = authMsg(e.message); x.addAction('OK'); await x.present(); Script.complete(); return }
-    if (a) { const D = toData(await pull(a)); await build(D, new Date(), 'medium').presentMedium() }
+    if (a) { const D = await prep(await pull(a)); await build(D, new Date(), 'medium').presentMedium() }
     Script.complete(); return;
   }
   let w;
@@ -321,7 +365,7 @@ async function main() {
   else {
     let c;
     try { c = await pull(a) } catch (e) { c = readCache(a.uid); if (!Object.keys(c.docs).length) { w = message(authMsg(e.message), fam) } }
-    if (!w) w = build(toData(c), new Date(), fam);
+    if (!w) w = build(await prep(c), new Date(), fam);
   }
   Script.setWidget(w); Script.complete();
 }
