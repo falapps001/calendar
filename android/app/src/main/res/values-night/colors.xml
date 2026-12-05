@@ -1,0 +1,10 @@
+<resources>
+    <color name="bg">#121214</color>
+    <color name="fg">#EDEDF0</color>
+    <color name="muted">#8E8E95</color>
+    <color name="accent">#7EA4FF</color>
+    <color name="danger">#F2777F</color>
+    <color name="pr">#4DB6AC</color>
+    <color name="hi">#F0A650</color>
+    <color name="lo">#7EA4FF</color>
+</resources>

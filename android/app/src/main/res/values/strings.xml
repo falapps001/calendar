@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Calendar Widget</string>
+    <string name="widget_desc">Today and tomorrow from your Calendar, with weather and prayer times</string>
+</resources>
