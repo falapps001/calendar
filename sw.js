@@ -1,6 +1,6 @@
 // Service worker: Calendar keeps working without internet.
 // Bump the version every time app files change, so every device picks up the new version.
-const V = 'falapps-calendar-1.5.6';
+const V = 'falapps-calendar-1.5.7';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'sync.js', 'firebase.js', 'firebase-config.js', 'weather.js', 'prayer.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'];
 const CDN = ['www.gstatic.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];

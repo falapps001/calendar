@@ -1,4 +1,4 @@
-const VERSION='1.5.6';
+const VERSION='1.5.7';
 import { loadState, saveState, clearState, askPersistent } from './store.js';
 import * as FB from './firebase.js';
 import { syncNow, ensureBase } from './sync.js';
@@ -418,12 +418,12 @@ function splitAt(e,occ){
   e.endType='date';e.until=key(addDays(parse(occ),-1));e.count=0;e.ex=(e.ex||[]).filter(x=>x<occ);
   return n;
 }
-function askScope(title,onThis,onAll,onCancel,onFollow){
+function askScope(title,onThis,onAll,onCancel,onFollow,noun='event'){
   U.scope={onThis,onAll,onCancel,onFollow};
-  openSheet(`<div class="frm scope"><h2>${title}</h2><p class="hint" style="margin:0;text-align:center">This is a repeating event.</p>
-    <button class="btn primary big-b" data-act="scopeThis">This event only</button>
-    ${onFollow?'<button class="btn big-b" data-act="scopeFollow">This and following events</button>':''}
-    <button class="btn big-b" data-act="scopeAll">All events in the series</button>
+  openSheet(`<div class="frm scope"><h2>${title}</h2><p class="hint" style="margin:0;text-align:center">This is a repeating ${noun}.</p>
+    <button class="btn primary big-b" data-act="scopeThis">This ${noun} only</button>
+    ${onFollow?`<button class="btn big-b" data-act="scopeFollow">This and following ${noun}s</button>`:''}
+    <button class="btn big-b" data-act="scopeAll">All ${noun}s in the series</button>
     <button class="btn big-b ghost-b" data-act="scopeCancel">Cancel</button></div>`);
 }
 const WXC={0:['☀️','Sunny'],2:['⛅','Partly cloudy'],3:['☁️','Cloudy'],61:['☔','Rain'],71:['❄️','Snow']};
@@ -609,20 +609,41 @@ const virtTask=(t,k)=>({...shiftTask({...t},k),id:t.id+'@'+k,_sid:t.id,_v:k});
 // id "<id>@<date>" is a later occurrence of a repeating task: only that occurrence moves (it becomes its own task).
 function moveTask(id,k,tm){
   const[sid,vk]=String(id).split('@'),t=D.tasks.find(v=>v.id===sid);if(!t)return;
-  const tm0=taskTime(t);
-  if(k===(vk||when(t))&&(tm===undefined||(tm===null?!tm0:tm===tm0)))return;
-  const snap=JSON.stringify(D.tasks);let x=t;
-  if(vk){
-    t.ex=[...(t.ex||[]),vk];
-    x={...JSON.parse(JSON.stringify(shiftTask({...t},vk))),id:uid(),repeat:'none',days:[],interval:1,mode:'',endType:'never',until:'',count:0,ex:[],r0:''};
-    D.tasks.push(x);
-  }else if(tRep(t)&&!t.r0)t.r0=when(t); // keep the series where it was; only this occurrence moves
-  if(x.plan||!x.due||k!==x.due)x.plan=k;
-  if(tm===null)x.allDay=true;
-  else if(tm){x.allDay=false;if(x.plan)x.planT=tm;else x.dueT=tm}
-  changed();render();
-  const t2=taskTime(x),late=x.due&&(k>x.due||(k===x.due&&x.dueT&&t2&&t2>x.dueT));
-  toast(`${late?'Heads up: now after the due date · ':''}Do on ${fmt(parse(k),{weekday:'short',month:'short',day:'numeric'})}${t2?', '+timeLabel(t2):''}${vk?' (this time only)':''}`,()=>{D.tasks=JSON.parse(snap);changed();render()});
+  const k0=vk||when(t),tm0=taskTime(t);
+  if(k===k0&&(tm===undefined||(tm===null?!tm0:tm===tm0)))return;
+  const snap=JSON.stringify(D.tasks),undo=()=>{D.tasks=JSON.parse(snap);changed();render()},dd=dayNum(k)-dayNum(k0);
+  const setTime=x=>{if(tm===null)x.allDay=true;else if(tm){x.allDay=false;if(x.plan)x.planT=tm;else x.dueT=tm}};
+  const done=(x,what)=>{
+    changed();render();
+    const t2=taskTime(x),w=when(x),late=x.due&&(w>x.due||(w===x.due&&x.dueT&&t2&&t2>x.dueT));
+    toast(`${late?'Heads up: now after the due date · ':''}${what?what+' to ':'Do on '}${fmt(parse(w),{weekday:'short',month:'short',day:'numeric'})}${t2?', '+timeLabel(t2):''}`,undo);
+  };
+  // one occurrence only
+  const one=()=>{
+    let x=t;
+    if(vk){t.ex=[...(t.ex||[]),vk];x={...JSON.parse(JSON.stringify(shiftTask({...t},vk))),id:uid(),repeat:'none',days:[],interval:1,mode:'',endType:'never',until:'',count:0,ex:[],r0:''};D.tasks.push(x)}
+    else if(tRep(t)&&!t.r0)t.r0=when(t); // the series stays where it was
+    if(x.plan||!x.due||k!==x.due)x.plan=k;setTime(x);done(x,tRep(t)?'Moved this task':'');
+  };
+  if(!tRep(t)){one();return}
+  // move a series by dd days (its start, the current occurrence, skipped dates and custom weekdays)
+  const shiftRule=x=>{
+    if(!dd)return;if(x.r0)x.r0=key(addDays(parse(x.r0),dd));
+    if(x.repeat==='custom'&&x.days&&x.days.length)x.days=x.days.map(d=>((d+dd)%7+7)%7);
+    if(x.ex)x.ex=x.ex.map(d=>key(addDays(parse(d),dd)));
+  };
+  const all=()=>{
+    if(!t.r0)t.r0=when(t);shiftRule(t);shiftTask(t,key(addDays(parse(when(t)),dd)));setTime(t);done(t,'Moved all tasks in the series');
+  };
+  // this and following: the old series ends the day before, a new one starts from the moved occurrence
+  const follow=()=>{
+    const r=tRule(t),n=JSON.parse(JSON.stringify(t));n.id=uid();
+    shiftTask(n,vk);n.r0=vk;n.ex=(t.ex||[]).filter(d=>d>=vk);
+    if(t.endType==='count'&&t.count){let c=0,d=parse(r.date);while(key(d)<vk){if(matchRule(r,key(d)))c++;d=addDays(d,1)}n.count=Math.max(1,t.count-c)}
+    if(!t.r0)t.r0=when(t);t.endType='date';t.until=key(addDays(parse(vk),-1));t.count=0;t.ex=(t.ex||[]).filter(d=>d<vk);
+    shiftRule(n);shiftTask(n,k);setTime(n);D.tasks.push(n);done(n,'Moved this and following tasks');
+  };
+  askScope('Move task',one,all,()=>render(),vk?follow:null,'task');
 }
 const taskTime=t=>t.allDay===false?((t.plan?t.planT:t.dueT)||''):'';
 const byPrio=(a,b)=>qRank[qOf(a)]-qRank[qOf(b)]||(when(a)||'9').localeCompare(when(b)||'9');
