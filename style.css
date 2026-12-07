@@ -218,6 +218,8 @@ main{touch-action:pan-y}
 .ev-p.lifted{opacity:.3}
 .mghost{position:fixed;z-index:40;pointer-events:none;font-size:11px!important;line-height:18px!important;padding:0 6px!important;box-shadow:0 8px 20px rgb(0 0 0 / .4);transform:scale(1.05)}
 .mc.drop{box-shadow:inset 0 0 0 2px var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--surface))}
+.tg-adc.drop,.tg-col.drop{box-shadow:inset 0 0 0 2px var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.tg-adc .ev-p[data-mid],.tg-adc .ev-p[data-mtid]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .ev-p.hol{background:color-mix(in srgb,var(--danger) 16%,var(--surface));color:var(--danger);font-weight:600}
 .ev-p.hol.id{background:color-mix(in srgb,var(--warn) 18%,var(--surface));color:var(--warn)}
 .ev-p.hol.isl{background:color-mix(in srgb,var(--good) 16%,var(--surface));color:var(--good)}

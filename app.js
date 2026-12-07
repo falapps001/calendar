@@ -1,4 +1,4 @@
-const VERSION='1.5.5';
+const VERSION='1.5.6';
 import { loadState, saveState, clearState, askPersistent } from './store.js';
 import * as FB from './firebase.js';
 import { syncNow, ensureBase } from './sync.js';
@@ -369,7 +369,7 @@ function viewGrid(n){
   const nowM=new Date().getHours()*60+new Date().getMinutes();
   const head=days.map(d=>{const k=key(d);return`<button class="tg-dh ${k===t?'today':''} ${isWE(d)||isRed(k)?'we':''} ${n>=7&&innerWidth<560?'col':''}" data-act="openDay" data-k="${k}"><small>${n>=7&&innerWidth<560?DOW[d.getDay()].slice(0,2):DOW[d.getDay()]}</small><b>${d.getDate()}</b>${n>=7&&innerWidth<560?`<span class="dh-l2">${wxTag(k,'wx-w')||'&nbsp;'}</span>`:wxTag(k,'wx-h')}</button>`}).join('');
   const LIM=2,adOpen=U.exp.has('ad');
-  const adItems=all.map((a,i)=>[...hols[i].map(h=>holPill(h)),...a.filter(e=>e.allDay).map(e=>`<button class="ev-p" style="--c:${col(e)};--f:${fil(e)}" data-act="editEvent" data-id="${e.id}" data-occ="${e._occ||''}">${esc(e.title)}</button>`),...tks[i].map(t=>`<div class="ev-p tk ${t.done?'done':''}${own(t)}" style="--c:${col(t)};--f:${fil(t)}"><button class="tck" data-act="toggleTask" data-id="${t.id}" aria-label="${t.done?'Mark not done':'Mark done'}: ${esc(t.title)}"></button><button class="tkt" data-act="editTask" data-id="${t.id}" aria-label="Edit task: ${esc(t.title)}">${esc(t.title)}</button></div>`)]);
+  const adItems=all.map((a,i)=>[...hols[i].map(h=>holPill(h)),...a.filter(e=>e.allDay).map(e=>`<button class="ev-p" style="--c:${col(e)};--f:${fil(e)}" data-act="editEvent" data-id="${e.id}" data-mid="${e.id}" data-occ="${e._occ||key(days[i])}">${esc(e.title)}</button>`),...tks[i].map(t=>`<div class="ev-p tk ${t.done?'done':''}${own(t)}" style="--c:${col(t)};--f:${fil(t)}" data-mtid="${t.id}" data-occ="${key(days[i])}"><button class="tck" data-act="toggleTask" data-id="${t.id}" aria-label="${t.done?'Mark not done':'Mark done'}: ${esc(t.title)}"></button><button class="tkt" data-act="editTask" data-id="${t.id}" aria-label="Edit task: ${esc(t.title)}">${esc(t.title)}</button></div>`)]);
   const anyOver=adItems.some(x=>x.length>LIM);
   const ad=anyAll?`<div class="tg-ad" style="--n:${n}"><div class="tg-gl">all<br>day${anyOver&&adOpen?`<button class="adless" data-act="adToggle">less</button>`:''}</div>${adItems.map((x,i)=>`<div class="tg-adc" data-k="${key(days[i])}">${x.length>LIM&&!adOpen?x.slice(0,LIM-1).join('')+`<button class="ev-p more-p" data-act="adToggle" aria-label="Show ${x.length-LIM+1} more">+${x.length-LIM+1}</button>`:x.join('')}</div>`).join('')}</div>`:'';
   const hours=Array.from({length:23},(_,i)=>`<span style="top:${(i+1)*H}px">${timeLabel(hm((i+1)*60))}</span>`).join('');
@@ -605,6 +605,25 @@ const tRule=t=>({...t,date:t.r0||when(t)});
 function nextTaskOcc(t,after){const r=tRule(t);let d=addDays(parse(after),1);for(let i=0;i<1500;i++){const k=key(d);if(occurs(r,k))return k;d=addDays(d,1)}return''}
 function shiftTask(x,k){const w=when(x),dd=dayNum(k)-dayNum(w);if(x.plan)x.plan=key(addDays(parse(x.plan),dd));if(x.due)x.due=key(addDays(parse(x.due),dd));return x}
 const virtTask=(t,k)=>({...shiftTask({...t},k),id:t.id+'@'+k,_sid:t.id,_v:k});
+// Move a task to day k. tm: undefined = keep its time, null = no time (all day), 'HH:MM' = at that time.
+// id "<id>@<date>" is a later occurrence of a repeating task: only that occurrence moves (it becomes its own task).
+function moveTask(id,k,tm){
+  const[sid,vk]=String(id).split('@'),t=D.tasks.find(v=>v.id===sid);if(!t)return;
+  const tm0=taskTime(t);
+  if(k===(vk||when(t))&&(tm===undefined||(tm===null?!tm0:tm===tm0)))return;
+  const snap=JSON.stringify(D.tasks);let x=t;
+  if(vk){
+    t.ex=[...(t.ex||[]),vk];
+    x={...JSON.parse(JSON.stringify(shiftTask({...t},vk))),id:uid(),repeat:'none',days:[],interval:1,mode:'',endType:'never',until:'',count:0,ex:[],r0:''};
+    D.tasks.push(x);
+  }else if(tRep(t)&&!t.r0)t.r0=when(t); // keep the series where it was; only this occurrence moves
+  if(x.plan||!x.due||k!==x.due)x.plan=k;
+  if(tm===null)x.allDay=true;
+  else if(tm){x.allDay=false;if(x.plan)x.planT=tm;else x.dueT=tm}
+  changed();render();
+  const t2=taskTime(x),late=x.due&&(k>x.due||(k===x.due&&x.dueT&&t2&&t2>x.dueT));
+  toast(`${late?'Heads up: now after the due date · ':''}Do on ${fmt(parse(k),{weekday:'short',month:'short',day:'numeric'})}${t2?', '+timeLabel(t2):''}${vk?' (this time only)':''}`,()=>{D.tasks=JSON.parse(snap);changed();render()});
+}
 const taskTime=t=>t.allDay===false?((t.plan?t.planT:t.dueT)||''):'';
 const byPrio=(a,b)=>qRank[qOf(a)]-qRank[qOf(b)]||(when(a)||'9').localeCompare(when(b)||'9');
 function viewTasks(){
@@ -1243,7 +1262,8 @@ function drawGhosts(S,E,c,title){
 }
 function dragStart(el,x,y){
   if(el.dataset.tid){
-    const t=D.tasks.find(v=>v.id===el.dataset.tid),col=el.closest('.tg-col');if(!t||!col)return;
+    const t0=D.tasks.find(v=>v.id===el.dataset.tid.split('@')[0]),col=el.closest('.tg-col');if(!t0||!col)return;
+    const t=el.dataset.tid.includes('@')?{...t0,id:el.dataset.tid}:t0;
     const S0=dayNum(col.dataset.k)*1440+toMin(taskTime(t));el.classList.add('lifted');held=true;swp=null;closeMenu();
     drag={task:t,e:{title:t.title},S0,S:S0,dur:30,grab:(absAt(x,y)??S0)-S0,segs:[el],c:el.style.getPropertyValue('--c'),x,y,iv:setInterval(dragAuto,16)};
     try{navigator.vibrate&&navigator.vibrate(12)}catch(err){}
@@ -1281,15 +1301,19 @@ function applyTime(e,k0,k,st,fi,verb,sd=0){
     changed();render();toast(`${verb} this and following events to ${where}`,undo);
   });
 }
+const adCellAt=(x,y)=>{const el=document.elementFromPoint(x,y);return el&&el.closest('.tg-adc')};
 function dragEnd(){
-  if(!drag)return;const{e,occ,S,dur,segs,iv,task,S0}=drag;drag=null;clearInterval(iv);
+  if(!drag)return;const drag0=drag,{e,occ,S,dur,segs,iv,task,S0}=drag;drag=null;clearInterval(iv);
   document.querySelectorAll('.eb.ghost').forEach(g=>g.remove());segs.forEach(b=>b.classList.remove('lifted'));
+  const ad=adCellAt(drag0.x,drag0.y);
   if(task){
-    if(S===S0)return;const snap=JSON.stringify(D.tasks),day=Math.floor(S/1440),k=kNum(day),tm=hm(((S%1440)+1440)%1440);
-    task.plan=k;task.planT=tm;task.allDay=false;changed();render();
-    const late=task.due&&(k>task.due||(k===task.due&&task.dueT&&tm>task.dueT));
-    toast(`${late?'Heads up: now after the due date · ':''}Do on ${fmt(parse(k),{weekday:'short',month:'short',day:'numeric'})}, ${timeLabel(tm)}`,()=>{D.tasks=JSON.parse(snap);changed();render()});
+    if(ad){moveTask(task.id,ad.dataset.k,null);return} // dropped on the all-day row: no time
+    if(S===S0)return;moveTask(task.id,kNum(Math.floor(S/1440)),hm(((S%1440)+1440)%1440));
     return;
+  }
+  if(ad&&e.repeat==='none'){ // timed event dropped on the all-day row
+    const snap=JSON.stringify(D.events);Object.assign(e,{allDay:true,date:ad.dataset.k,end:'',endDate:''});changed();render();
+    toast(`Moved to ${fmt(parse(ad.dataset.k),{weekday:'short',month:'short',day:'numeric'})}, all day`,()=>{D.events=JSON.parse(snap);changed();render()});return;
   }
   if(S===S0){segs.forEach(b=>b.classList.add('sel'));return}
   const r=toParts(S,S+dur);applyTime(e,occ,r.k,r.st,r.fi,'Moved',r.sd);
@@ -1348,26 +1372,34 @@ let md=null,mdT=0,mdP=null;
 function mdStart(pill,x,y){
   const g=pill.cloneNode(true),r=pill.getBoundingClientRect();g.className+=' mghost';Object.assign(g.style,{width:Math.max(70,r.width)+'px'});document.body.appendChild(g);
   pill.classList.add('lifted');held=true;swp=null;closeMenu();
-  md={pill,g,id:pill.dataset.mid||pill.dataset.mtid,task:!!pill.dataset.mtid,occ:pill.dataset.occ,k:pill.dataset.occ,dx:x-r.left,dy:y-r.top};
+  md={pill,g,id:pill.dataset.mid||pill.dataset.mtid,task:!!pill.dataset.mtid,occ:pill.dataset.occ,k:pill.dataset.occ,dx:x-r.left,dy:y-r.top,title:pill.textContent.trim()};
   try{navigator.vibrate&&navigator.vibrate(12)}catch(err){}mdMove(x,y);
 }
 function mdMove(x,y){
   if(!md)return;md.g.style.left=(x-md.dx)+'px';md.g.style.top=(y-md.dy)+'px';
-  md.g.style.visibility='hidden';const cell=document.elementFromPoint(x,y)?.closest('.mc');md.g.style.visibility='';
-  document.querySelectorAll('.mc.drop').forEach(c=>c!==cell&&c.classList.remove('drop'));
+  md.g.style.visibility='hidden';const at=document.elementFromPoint(x,y),cell=at&&at.closest('.mc,.tg-adc'),col=!cell&&at&&at.closest('.tg-body .tg-col');md.g.style.visibility='';
+  document.querySelectorAll('.mc.drop,.tg-adc.drop,.tg-col.drop').forEach(c=>c!==cell&&c!==col&&c.classList.remove('drop'));
+  md.t=undefined;
   if(cell){cell.classList.add('drop');md.k=cell.dataset.k}
+  else if(col){ // over the time grid: drop at a time (15-minute steps)
+    col.classList.add('drop');md.k=col.dataset.k;
+    const m=Math.max(0,Math.min(1425,Math.round((y-col.getBoundingClientRect().top)/H*60/15)*15));md.t=hm(m);
+  }
+  md.g.textContent=md.title+(md.t?' · '+timeLabel(md.t):'');
 }
 function mdEnd(){
-  if(!md)return;const m=md;md=null;m.g.remove();m.pill.classList.remove('lifted');document.querySelectorAll('.mc.drop').forEach(c=>c.classList.remove('drop'));
-  if(!m.k||m.k===m.occ)return;
-  if(m.task){
-    const t=D.tasks.find(v=>v.id===m.id);if(!t)return;const snap=JSON.stringify(D.tasks);t.plan=m.k;changed();render();
-    const late=t.due&&m.k>t.due;
-    toast(`${late?'Heads up: now after the due date · ':''}Do on ${fmt(parse(m.k),{weekday:'short',month:'short',day:'numeric'})}`,()=>{D.tasks=JSON.parse(snap);changed();render()});
-  }else{const e=D.events.find(v=>v.id===m.id);if(e)applyTime(e,m.occ,m.k,e.start,e.finish,'Moved',spanOf(e))}
+  if(!md)return;const m=md;md=null;m.g.remove();m.pill.classList.remove('lifted');document.querySelectorAll('.mc.drop,.tg-adc.drop,.tg-col.drop').forEach(c=>c.classList.remove('drop'));
+  if(!m.k)return;
+  if(m.task){moveTask(m.id,m.k,m.t);return}
+  const e=D.events.find(v=>v.id===m.id);if(!e)return;
+  if(m.t&&e.allDay&&e.repeat==='none'){ // all-day event dropped on the grid: give it a time (1 hour)
+    const snap=JSON.stringify(D.events);Object.assign(e,{allDay:false,date:m.k,end:'',endDate:'',start:m.t,finish:hm(Math.min(toMin(m.t)+60,1439))});changed();render();
+    toast(`Moved to ${fmt(parse(m.k),{weekday:'short',month:'short',day:'numeric'})}, ${timeLabel(m.t)}`,()=>{D.events=JSON.parse(snap);changed();render()});return;
+  }
+  if(m.k!==m.occ)applyTime(e,m.occ,m.k,e.start,e.finish,'Moved',e.allDay?0:spanOf(e));
 }
 document.addEventListener('touchstart',ev=>{
-  const pill=ev.target.closest&&ev.target.closest('.mc .ev-p[data-mid],.mc .ev-p[data-mtid]');if(!pill||ev.touches.length!==1)return;
+  const pill=ev.target.closest&&ev.target.closest('.mc .ev-p[data-mid],.mc .ev-p[data-mtid],.tg-adc .ev-p[data-mid],.tg-adc .ev-p[data-mtid]');if(!pill||ev.touches.length!==1)return;
   const t=ev.touches[0];mdP={x:t.clientX,y:t.clientY};clearTimeout(mdT);mdT=setTimeout(()=>{if(mdP)mdStart(pill,mdP.x,mdP.y)},420);
 },{passive:true});
 document.addEventListener('touchmove',ev=>{
@@ -1375,7 +1407,7 @@ document.addEventListener('touchmove',ev=>{
   if(mdP&&Math.hypot(t.clientX-mdP.x,t.clientY-mdP.y)>8){clearTimeout(mdT);mdP=null}
 },{passive:false});
 ['touchend','touchcancel'].forEach(n=>document.addEventListener(n,()=>{clearTimeout(mdT);mdP=null;if(md)mdEnd()}));
-document.addEventListener('mousedown',ev=>{const pill=ev.button===0&&ev.target.closest&&ev.target.closest('.mc .ev-p[data-mid],.mc .ev-p[data-mtid]');if(pill){mdP={x:ev.clientX,y:ev.clientY,pill};ev.preventDefault()}});
+document.addEventListener('mousedown',ev=>{const pill=ev.button===0&&ev.target.closest&&ev.target.closest('.mc .ev-p[data-mid],.mc .ev-p[data-mtid],.tg-adc .ev-p[data-mid],.tg-adc .ev-p[data-mtid]');if(pill){mdP={x:ev.clientX,y:ev.clientY,pill};ev.preventDefault()}});
 document.addEventListener('mousemove',ev=>{if(md){mdMove(ev.clientX,ev.clientY);return}if(mdP&&mdP.pill&&Math.hypot(ev.clientX-mdP.x,ev.clientY-mdP.y)>5){const q=mdP;mdP=null;mdStart(q.pill,q.x,q.y);mdMove(ev.clientX,ev.clientY)}});
 document.addEventListener('mouseup',()=>{if(mdP&&mdP.pill)mdP=null;if(md)mdEnd()});
 let pin=null;
